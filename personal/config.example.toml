@@ -1,0 +1,32 @@
+# 個人用 Jarvis 設定の例
+# 使い方: cp personal/config.example.toml ~/.openjarvis/config.toml
+# APIキーやトークンはこのファイルに書かず、~/.config/openjarvis/secrets.env に置く。
+
+[engine]
+default = "cloud"          # PCへ移行したら "ollama" に変更
+
+[intelligence]
+default_model = "gemini-2.5-flash"   # ollama 移行時はローカルモデル名に変更
+
+[memory]
+enabled = true             # 会話から事実を抽出して保存する（memory_facts.jsonl）
+
+[channel]
+enabled = true
+default_channel = "telegram"
+default_agent = "simple"
+
+[channel.telegram]
+# bot_token はここに書かない。環境変数 TELEGRAM_BOT_TOKEN から読み込まれる。
+bot_token = ""
+# 応答を許可するチャットID（カンマ区切り）。自分のIDを ~/.openjarvis/config.toml 側で設定する。
+allowed_chat_ids = ""
+
+[system_prompt]
+timezone = "Asia/Tokyo"
+
+[server]
+host = "127.0.0.1"
+
+[analytics]
+enabled = false

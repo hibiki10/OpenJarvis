@@ -1,0 +1,6 @@
+# 秘密情報・個人情報は絶対にコミットしない
+secrets.env
+USER.md
+SOUL.md
+memory_facts.jsonl
+*.db
