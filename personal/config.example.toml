@@ -1,0 +1,31 @@
+# 個人用 OpenJarvis 設定のサンプル
+# 使い方: cp personal/config.example.toml ~/.openjarvis/config.toml
+# 秘密情報（APIキー・トークン）はここに書かず、~/.config/openjarvis/secrets.env に置く。
+
+[engine]
+default = "cloud"            # PC へ移行したら "ollama" に変更
+
+[intelligence]
+default_model = "gemini-2.5-flash"   # GEMINI_API_KEY が必要
+
+[memory]
+enabled = true               # 会話から事実を抽出して ~/.openjarvis/memory_facts.jsonl に保存
+
+[channel]
+enabled = true
+default_channel = "telegram"
+
+[channel.telegram]
+# bot_token は空のままにする（環境変数 TELEGRAM_BOT_TOKEN から読み込まれる）
+bot_token = ""
+# 自分のチャットIDだけを許可する場合はカンマ区切りで記入（公開リポジトリにはコミットしない）
+allowed_chat_ids = ""
+
+[system_prompt]
+timezone = "Asia/Tokyo"
+
+[server]
+host = "127.0.0.1"           # 外部公開しない
+
+[analytics]
+enabled = false
