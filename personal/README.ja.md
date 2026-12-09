@@ -9,15 +9,63 @@ OpenJarvis を個人アシスタントとして使うための設定ファイル
 | `SOUL.ja.md` | 日本語の人格設定（`~/.openjarvis/SOUL.md` にコピーして使う） |
 | `secrets.env.example` | 秘密情報ファイルのひな形（キー名のみ） |
 | `run.sh` | 秘密情報を読み込んで `uv run jarvis serve` を起動するスクリプト |
+| `setup-server.sh` | クラウドのサーバーに一式をセットアップするスクリプト（スマホだけで始める場合） |
 | `.gitignore` | 秘密情報・個人データの除外設定 |
 
-## セットアップ手順
+## スマホだけで始める（Google Cloud の無料枠サーバー）
+
+PCを使わず、スマホのブラウザと Telegram アプリだけでセットアップする手順です。
+Jarvis は Google Cloud の無料枠のサーバー（e2-micro）で24時間動き、スマホの Telegram から話しかけます。
+Jarvis が Telegram に自分からメッセージを取りに行く方式なので、ポート開放や外部公開の設定は不要です。
+
+### 1. 事前準備（スマホ）
+1. **Gemini の API キー**: ブラウザで Google AI Studio（aistudio.google.com）を開き、「Get API key」からキーを作成してコピーしておく。
+2. **Telegram のボット**: Telegram アプリで `@BotFather` を開き、`/newbot` を送ってボットの名前を決める。表示されたトークンをコピーしておく。
+
+### 2. サーバーを作る（スマホのブラウザ）
+1. Google Cloud（console.cloud.google.com）にログインし、案内に従ってプロジェクトを作る。請求先アカウントの登録（クレジットカード）が必要。
+   ページが崩れる場合は、ブラウザのメニューで「PC版サイト」に切り替える。
+2. メニュー →「Compute Engine」→「VM インスタンス」→「インスタンスを作成」。初回は API の有効化を求められるので有効にする。
+3. **無料枠に収めるため、次のとおりに設定する**（違う値にすると課金される）。
+   | 項目 | 設定値 |
+   | --- | --- |
+   | リージョン | `us-west1`、`us-central1`、`us-east1` のいずれか |
+   | マシンタイプ | `e2-micro` |
+   | ブートディスク | OS: Debian、ディスクの種類: **標準永続ディスク**、サイズ: 30GB 以下 |
+   ファイアウォールの「HTTP / HTTPS トラフィックを許可」はチェック不要。
+4. 「作成」を押し、起動したら一覧の「SSH」ボタンを押す。ブラウザ上に黒いコマンド画面が開く。
+
+### 3. セットアップスクリプトを実行する（SSH 画面）
+次の1行を貼り付けて Enter を押す。
+```bash
+curl -fsSL https://raw.githubusercontent.com/hibiki10/OpenJarvis/main/personal/setup-server.sh -o setup.sh && bash setup.sh
+```
+途中で次のことを聞かれる（入力したキーやトークンは画面に表示されない）。
+1. Gemini の API キー → 貼り付けて Enter
+2. Telegram ボットのトークン → 貼り付けて Enter
+3. 「ボットにメッセージを送ってください」→ スマホの Telegram で自分のボットに「こんにちは」などを送り、SSH 画面に戻って Enter
+
+最後に「完了！」と表示されたら、Telegram からボットに話しかける。
+送ったチャットのIDが自動で `allowed_chat_ids` に登録され、**自分以外からのメッセージには応答しない**設定になる。
+
+### よく使うコマンド（SSH 画面）
+| やりたいこと | コマンド |
+| --- | --- |
+| ログを見る | `journalctl -u jarvis -f` |
+| 再起動 | `sudo systemctl restart jarvis` |
+| 停止 | `sudo systemctl stop jarvis` |
+| 最新版に更新 | `bash ~/OpenJarvis/personal/setup-server.sh` |
+| 人格設定を編集 | `nano ~/.openjarvis/SOUL.md` の後に再起動 |
+
+サーバーは再起動されても Jarvis が自動で立ち上がります。
+
+## セットアップ手順（PC で動かす場合）
 
 1. リポジトリを取得し、依存関係を入れる。
    ```bash
    git clone https://github.com/hibiki10/OpenJarvis.git
    cd OpenJarvis
-   uv sync
+   uv sync --extra server --extra inference-google
    ```
 2. 設定ファイルと人格設定をコピーする。
    ```bash
@@ -34,7 +82,7 @@ OpenJarvis を個人アシスタントとして使うための設定ファイル
    ```
    - `GEMINI_API_KEY`: Google AI Studio で発行
    - `TELEGRAM_BOT_TOKEN`: Telegram の @BotFather でボットを作成して取得
-4. Telegram の許可チャットIDを設定する。
+4. Telegram の許可チャットIDを設定する（**空欄のままだと誰からのメッセージにも応答する**ので必ず設定する）。
    ボットに一度メッセージを送り、自分のチャットIDを確認したうえで、
    `~/.openjarvis/config.toml` の `[channel.telegram] allowed_chat_ids` に記入する
    （リポジトリ内の例ファイルには書かない）。
@@ -47,6 +95,7 @@ OpenJarvis を個人アシスタントとして使うための設定ファイル
 ## PCへの移行手順
 
 クラウド（Gemini）からローカルPCの Ollama に移行する場合の手順です。
+Google Cloud のサーバーで動かしていた場合は、サーバーの `~/.openjarvis` をPCにコピーし、移行後にサーバー側の Jarvis を止めてください（`sudo systemctl disable --now jarvis`）。同じボットを2か所で動かすと、メッセージの取り合いになります。
 
 1. 移行先PCに OpenJarvis と [Ollama](https://ollama.com) をインストールし、使うモデルを取得する。
    ```bash
