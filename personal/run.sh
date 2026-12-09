@@ -17,4 +17,9 @@ set +a
 
 # リポジトリのルートで実行する
 cd "$(dirname "$0")/.."
-exec uv run jarvis serve "$@"
+
+# systemd から起動された場合など、PATH に uv が無いときに備える
+UV="$(command -v uv || echo "${HOME}/.local/bin/uv")"
+
+# API サーバーと Gemini（cloud エンジン）用の追加パッケージも含めて起動する
+exec "${UV}" run --extra server --extra inference-google jarvis serve "$@"
