@@ -28,7 +28,7 @@ Jarvis が Telegram に自分からメッセージを取りに行く方式なの
 1. Google Cloud（console.cloud.google.com）で請求先アカウント（クレジットカード）を登録し、`jarvis-server` という名前のプロジェクトを作っておく。
 2. スマホのブラウザで次のリンクを開く（Cloud Shell が開き、このリポジトリが自動で取り込まれる）。
    https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https%3A%2F%2Fgithub.com%2Fhibiki10%2FOpenJarvis&cloudshell_git_branch=main&show=terminal
-3. 「信頼する」かどうか聞かれたら、どちらを選んでもよい。
+3. リポジトリを「信頼する」かどうか聞かれたら、**「信頼する」を選ぶ**（信頼しないとエフェメラルモードになり、gcloud にログインされていないため失敗する）。「Cloud Shell の承認」が出たら「承認」を押す。
 4. 黒い画面で次のとおり入力して Enter（貼り付け不要の短いコマンド）。
    ```bash
    bash personal/create-vm.sh
