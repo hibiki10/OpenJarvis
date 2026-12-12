@@ -9,6 +9,7 @@ OpenJarvis を個人アシスタントとして使うための設定ファイル
 | `SOUL.ja.md` | 日本語の人格設定（`~/.openjarvis/SOUL.md` にコピーして使う） |
 | `secrets.env.example` | 秘密情報ファイルのひな形（キー名のみ） |
 | `run.sh` | 秘密情報を読み込んで `uv run jarvis serve` を起動するスクリプト |
+| `create-vm.sh` | Cloud Shell から無料枠のサーバーを作り、セットアップまで行うスクリプト |
 | `setup-server.sh` | クラウドのサーバーに一式をセットアップするスクリプト（スマホだけで始める場合） |
 | `.gitignore` | 秘密情報・個人データの除外設定 |
 
@@ -22,7 +23,19 @@ Jarvis が Telegram に自分からメッセージを取りに行く方式なの
 1. **Gemini の API キー**: ブラウザで Google AI Studio（aistudio.google.com）を開き、「Get API key」からキーを作成してコピーしておく。
 2. **Telegram のボット**: Telegram アプリで `@BotFather` を開き、`/newbot` を送ってボットの名前を決める。表示されたトークンをコピーしておく。
 
-### 2. サーバーを作る（スマホのブラウザ）
+### 2. サーバーを作る：かんたんな方法（Cloud Shell）
+スマホでは Google Cloud の管理画面が重く、貼り付けもしにくいので、こちらがおすすめ。
+1. Google Cloud（console.cloud.google.com）で請求先アカウント（クレジットカード）を登録し、`jarvis-server` という名前のプロジェクトを作っておく。
+2. スマホのブラウザで次のリンクを開く（Cloud Shell が開き、このリポジトリが自動で取り込まれる）。
+   https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https%3A%2F%2Fgithub.com%2Fhibiki10%2FOpenJarvis&cloudshell_git_branch=main&show=terminal
+3. 「信頼する」かどうか聞かれたら、どちらを選んでもよい。
+4. 黒い画面で次のとおり入力して Enter（貼り付け不要の短いコマンド）。
+   ```bash
+   bash personal/create-vm.sh
+   ```
+   無料枠の条件どおりのサーバー（us-central1-a / e2-micro / 標準永続ディスク 20GB）を作り、そのまま「3. セットアップスクリプトを実行する」の内容まで進む。
+
+### 2'. サーバーを作る：管理画面で作る場合（スマホのブラウザ）
 1. Google Cloud（console.cloud.google.com）にログインし、案内に従ってプロジェクトを作る。請求先アカウントの登録（クレジットカード）が必要。
    ページが崩れる場合は、ブラウザのメニューで「PC版サイト」に切り替える。
 2. メニュー →「Compute Engine」→「VM インスタンス」→「インスタンスを作成」。初回は API の有効化を求められるので有効にする。

@@ -37,8 +37,13 @@ fi
 
 # ---------------------------------------------------------------- packages
 step "2/7 必要なパッケージのインストール"
-sudo apt-get update -qq
-sudo apt-get install -y -qq git curl ca-certificates python3 >/dev/null
+# 起動直後は自動更新が apt を使っていることがあるので、終わるまで待つ（最大10分）
+for _ in $(seq 1 120); do
+  pgrep -x unattended-upgr >/dev/null || pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || break
+  sleep 5
+done
+sudo apt-get -o DPkg::Lock::Timeout=600 update -qq
+sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq git curl ca-certificates python3 >/dev/null
 if ! command -v uv >/dev/null 2>&1 && [[ ! -x "$HOME/.local/bin/uv" ]]; then
   curl -LsSf https://astral.sh/uv/install.sh | sh
 fi
