@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Jarvis コンソール</title>
-<meta name="claude:search" content="スマホで使う個人用AIアシスタントの画面。中央の光るリングが、待機・聞き取り・考え中・話し中の状態に合わせて動き、下の入力欄やマイクボタンから話しかけると返事が表示される。暗い背景に水色の線で描いたSF風のHUD（ヘッドアップディスプレイ）のような見た目。">
-<meta name="theme-color" content="#03141a">
+<meta name="claude:search" content="スマホで使う個人用AIアシスタントの画面。黒に近い紺の背景に、水色の細い線で描いたホログラム風のHUD。中央の多重リングのコアが、待機・聞き取り・考え中・話し中に合わせて回転や音声の波形で反応し、四隅に時刻・接続状態・応答時間などの計器が並ぶ。起動時に線が描かれていく演出がある。">
+<meta name="theme-color" content="#01080c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,98 +13,125 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Noto+Sans+JP:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600&family=Share+Tech+Mono&family=Noto+Sans+JP:wght@400;500&display=swap">
 <style>
-:root{color-scheme:dark;--bg:#03141a;--bg2:#06222b;--ink:#e6f7fb;--dim:#7fa9b4;--ice:#7fe7ff;--line:#1d4a56;--warm:#ffb38a}
+/* 1 つの信号色（水色）で描き、琥珀は「聞いている」、赤は異常のときだけ使う */
+:root{color-scheme:dark;--bg:#01080c;--bg2:#04161e;--ink:#d9f6ff;--dim:#5f93a3;--sig:#5fd8ff;--sig2:#2a7f99;--line:rgba(95,216,255,.28);--amber:#ffb347;--red:#ff5a5a;
+  --mono:"Share Tech Mono",ui-monospace,monospace;--hud:"Chakra Petch","Noto Sans JP",sans-serif}
 :root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:radial-gradient(120% 70% at 50% 32%,var(--bg2),var(--bg) 70%);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow:hidden}
-.app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-width:560px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;font:500 13px "Chakra Petch",sans-serif;color:var(--dim)}
-header b{font:600 22px "Chakra Petch",sans-serif;color:var(--ink);letter-spacing:.02em}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dim);margin-right:6px;vertical-align:1px}
-body.on .dot{background:var(--ice)}
-body.err .dot{background:var(--warm)}
-#status{order:3;flex-basis:100%}
-#voice{white-space:nowrap;min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--line);background:transparent;color:var(--dim);font:500 13px "Chakra Petch","Noto Sans JP",sans-serif}
-#voice[aria-pressed=true]{color:var(--ink);border-color:var(--ice)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Noto Sans JP",system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+/* 背景：中心の淡い光、六角形の格子、走査線 */
+.bgfx{position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:radial-gradient(90% 55% at 50% 34%,rgba(32,120,150,.28),transparent 70%),radial-gradient(140% 90% at 50% 120%,#02121a,transparent 60%)}
+.bgfx::before{content:"";position:absolute;inset:0;opacity:.13;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='48' viewBox='0 0 28 48'%3E%3Cpath d='M14 0l14 8v16L14 32 0 24V8zM14 32v16' fill='none' stroke='%235fd8ff' stroke-width='.6'/%3E%3C/svg%3E");
+  -webkit-mask-image:radial-gradient(70% 60% at 50% 38%,#000,transparent 85%);mask-image:radial-gradient(70% 60% at 50% 38%,#000,transparent 85%)}
+.bgfx::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(95,216,255,.035) 0 1px,transparent 1px 3px);animation:flick 6s steps(1) infinite}
+@keyframes flick{0%,100%{opacity:1}47%{opacity:.6}48%{opacity:1}83%{opacity:.85}}
+.app{position:relative;z-index:1;height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-width:600px;margin:0 auto;
+  padding:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+/* 画面の四隅の括弧 */
+.frame{position:fixed;inset:max(6px,env(safe-area-inset-top)) 6px max(6px,env(safe-area-inset-bottom)) 6px;pointer-events:none;z-index:1}
+.frame i{position:absolute;width:22px;height:22px;border:1.5px solid var(--sig);opacity:.55}
+.frame i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0}
+.frame i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0}
+.frame i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0}
+.frame i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 6px 0}
+.brand{display:flex;align-items:baseline;gap:10px}
+.brand b{font:600 22px var(--hud);letter-spacing:.32em;color:var(--sig);text-shadow:0 0 12px rgba(95,216,255,.55)}
+.brand span{font:12px var(--mono);color:var(--dim);letter-spacing:.08em}
+@media(max-width:400px){.brand span{display:none}}
 .tools{display:flex;gap:8px}
-#gear{min-width:36px;min-height:36px;border-radius:18px;border:1px solid var(--line);background:transparent;color:var(--dim);font:16px sans-serif}
-dialog{width:min(92vw,420px);border:1px solid var(--line);border-radius:16px;background:#062029;color:var(--ink);padding:18px}
-dialog::backdrop{background:rgba(0,0,0,.6)}
-dialog h2{font:600 17px "Chakra Petch","Noto Sans JP",sans-serif;margin:0 0 12px}
-dialog label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
-dialog select,dialog input[type=range]{width:100%}
-dialog select{height:44px;border-radius:10px;border:1px solid var(--line);background:#041c23;color:var(--ink);font:15px "Noto Sans JP",sans-serif;padding:0 10px}
-dialog .row{display:flex;gap:10px;margin-top:18px}
-dialog .row button{flex:1;min-height:44px;border-radius:22px;border:1px solid var(--line);background:transparent;color:var(--ink);font:15px "Noto Sans JP",sans-serif}
-dialog .row button.pri{background:var(--ice);color:#03141a;border:0}
-dialog p{font-size:13px;color:var(--dim);margin:10px 0 0}
-dialog label.chk{display:flex;align-items:center;gap:8px;color:var(--ink);margin-top:14px}
-dialog label.chk input{width:20px;height:20px}
-main{display:grid;grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:8px;min-height:0}
+.hbtn{min-height:36px;padding:0 12px;white-space:nowrap;border:1px solid var(--line);background:rgba(4,30,40,.55);color:var(--dim);font:500 13px var(--hud);
+  clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+#gear{min-width:38px;padding:0;font-size:16px}
+#voice[aria-pressed=true]{color:var(--bg);background:var(--sig);border-color:var(--sig)}
+main{position:relative;display:grid;grid-template-rows:minmax(0,1.6fr) minmax(0,1fr);gap:6px;min-height:0}
+/* 中央のコアと四隅の計器 */
 .core{position:relative;min-height:0}
-svg.ring{position:absolute;inset:4px 0 22px;margin:auto;width:100%;height:calc(100% - 26px);max-width:340px;max-height:340px;overflow:visible}
-.ring circle,.ring path{fill:none;stroke:var(--ice)}
-.r1{transform-origin:50% 50%;animation:spin 28s linear infinite}
-.r2{transform-origin:50% 50%;animation:spin 16s linear infinite reverse}
-.r3{transform-origin:50% 50%;animation:spin 9s linear infinite}
-.pulse{transform-origin:50% 50%;transition:transform .3s}
+#hud{position:absolute;left:0;right:0;top:56px;bottom:40px;width:100%;height:calc(100% - 96px)}
+.state{position:absolute;left:0;right:0;bottom:4px;text-align:center;font:600 12px var(--hud);letter-spacing:.3em;color:var(--sig)}
+body[data-s=listen] .state{color:var(--amber)}
+.ro{position:absolute;font:11px/1.45 var(--mono);color:var(--dim);letter-spacing:.06em;pointer-events:none;text-transform:uppercase}
+.ro b{display:block;font:400 20px/1.1 var(--mono);color:var(--ink);letter-spacing:.04em;text-shadow:0 0 10px rgba(95,216,255,.45)}
+.ro em{font-style:normal;color:var(--sig)}
+.ro.tl{left:6px;top:2px}
+.ro.tr{right:6px;top:2px;text-align:right}
+.ro.bl{left:6px;bottom:20px}
+.ro.br{right:6px;bottom:20px;text-align:right}
+.ro .k{display:inline-block;min-width:4.2em;color:var(--sig2)}
+body.err .ro em.lk{color:var(--red)}
+#lat{display:flex;gap:2px;align-items:flex-end;justify-content:flex-end;height:22px;margin-top:3px}
+#lat i{width:4px;background:var(--sig);opacity:.75;box-shadow:0 0 6px rgba(95,216,255,.5)}
+/* 会話ログ：角を切った枠 */
+.log{overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:6px 2px;-webkit-mask-image:linear-gradient(transparent,#000 20px);mask-image:linear-gradient(transparent,#000 20px)}
+.msg{position:relative;max-width:90%;padding:9px 14px 10px;background:linear-gradient(135deg,rgba(10,58,74,.55),rgba(4,24,32,.7));border-left:2px solid var(--sig);
+  clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px))}
+.msg small{display:block;font:11px var(--mono);color:var(--sig);letter-spacing:.12em;margin-bottom:2px}
+.msg.me{align-self:flex-end;border-left:0;border-right:2px solid var(--dim);background:rgba(20,52,62,.55)}
+.msg.me small{color:var(--dim);text-align:right}
+.msg .cur::after{content:"▌";color:var(--sig);animation:blink .8s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+footer{padding-top:4px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:6px 0 10px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;min-height:36px;padding:0 14px;border:1px solid var(--line);background:rgba(4,30,40,.5);color:var(--ink);font:13px "Noto Sans JP",sans-serif;
+  clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+form{display:grid;grid-template-columns:minmax(0,1fr) 58px;gap:10px;align-items:center}
+input{height:48px;border:1px solid var(--line);background:rgba(2,16,22,.85);color:var(--ink);font:16px "Noto Sans JP",sans-serif;padding:0 16px;
+  clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
+input::placeholder{color:var(--dim)}
+input:focus{outline:none;border-color:var(--sig);box-shadow:inset 0 0 12px rgba(95,216,255,.2)}
+button:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+#mic{position:relative;width:58px;height:58px;border-radius:50%;border:1.5px solid var(--sig);background:radial-gradient(circle,rgba(95,216,255,.35),rgba(4,30,40,.9) 70%);
+  color:var(--sig);display:grid;place-items:center;cursor:pointer;box-shadow:0 0 18px rgba(95,216,255,.35)}
+#mic::before{content:"";position:absolute;inset:-6px;border-radius:50%;border:1px dashed var(--line);animation:spin 12s linear infinite}
+body[data-s=listen] #mic{border-color:var(--amber);color:var(--amber);background:radial-gradient(circle,rgba(255,179,71,.35),rgba(30,20,4,.9) 70%);box-shadow:0 0 22px rgba(255,179,71,.5)}
 @keyframes spin{to{transform:rotate(360deg)}}
-@keyframes beat{50%{transform:scale(1.12)}}
-body[data-s=listen] .pulse{animation:beat .9s ease-in-out infinite}
-body[data-s=think] .r3{animation-duration:2.2s}
-body[data-s=think] .r2{animation-duration:4s}
-body[data-s=speak] .pulse{animation:beat .45s ease-in-out infinite}
-.ring .core-fill{fill:var(--ice);stroke:none}
-body[data-s=speak] .ring .core-fill{fill:var(--warm)}
-.state{position:absolute;bottom:0;left:0;right:0;text-align:center;font:600 15px "Chakra Petch","Noto Sans JP",sans-serif;color:var(--ice)}
-.log{overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px;mask-image:linear-gradient(transparent,#000 18px)}
-.msg{max-width:88%;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(6,34,43,.75)}
-.msg.me{align-self:flex-end;border-color:transparent;background:#0f3a46}
-.msg small{display:block;font:500 12px "Chakra Petch",sans-serif;color:var(--dim);margin-bottom:2px}
-.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 0 10px;scrollbar-width:none}
-.chips button{flex:none;min-height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--line);background:transparent;color:var(--ink);font:14px "Noto Sans JP",sans-serif}
-form{display:grid;grid-template-columns:minmax(0,1fr) 56px;gap:10px;align-items:center}
-input{height:48px;border-radius:24px;border:1px solid var(--line);background:#041c23;color:var(--ink);font:16px "Noto Sans JP",sans-serif;padding:0 18px}
-input:focus,button:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
-#mic{width:56px;height:56px;border-radius:50%;border:0;background:var(--ice);color:#03141a;display:grid;place-items:center;cursor:pointer}
-body[data-s=listen] #mic{background:var(--warm)}
-.note{font-size:13px;color:var(--dim);text-align:center;margin:8px 0 0}
-@media(prefers-reduced-motion:reduce){.r1,.r2,.r3,.pulse{animation:none!important}}
+.note{font-size:12px;color:var(--dim);text-align:center;margin:6px 0 0;min-height:1em}
+/* 起動演出 */
+#boot{position:fixed;inset:0;z-index:5;display:grid;place-items:center;background:var(--bg);transition:opacity .5s;pointer-events:none}
+#boot pre{margin:0;font:13px/1.9 var(--mono);color:var(--sig);letter-spacing:.08em;text-shadow:0 0 8px rgba(95,216,255,.6);min-width:16em}
+#boot.done{opacity:0}
+/* 設定画面 */
+dialog{width:min(92vw,420px);border:1px solid var(--line);background:#03141b;color:var(--ink);padding:18px;
+  clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
+dialog::backdrop{background:rgba(0,0,0,.65)}
+dialog h2{font:600 15px var(--hud);letter-spacing:.2em;color:var(--sig);margin:0 0 12px}
+dialog label{display:block;font-size:13px;color:var(--dim);margin:12px 0 4px}
+dialog select,dialog input[type=range]{width:100%}
+dialog input[type=range]{accent-color:var(--sig)}
+dialog select{height:44px;border:1px solid var(--line);background:#041c23;color:var(--ink);font:15px "Noto Sans JP",sans-serif;padding:0 10px}
+dialog .row{display:flex;gap:10px;margin-top:18px}
+dialog .row button{flex:1;min-height:44px;border:1px solid var(--line);background:transparent;color:var(--ink);font:14px "Noto Sans JP",sans-serif}
+dialog .row button.pri{background:var(--sig);color:var(--bg);border:0}
+dialog p{font-size:12px;color:var(--dim);margin:10px 0 0}
+dialog label.chk{display:flex;align-items:center;gap:8px;color:var(--ink);margin-top:14px}
+dialog label.chk input{width:20px;height:20px;accent-color:var(--sig)}
+@media(prefers-reduced-motion:reduce){.bgfx::after,#mic::before{animation:none}}
 </style>
 </head>
 <body data-s="idle">
+<div class="bgfx" aria-hidden="true"></div>
+<div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div id="boot" aria-hidden="true"><pre id="bootTxt"></pre></div>
 <div class="app">
   <header>
-    <b>JARVIS</b>
-    <span class="tools"><button id="gear" type="button" aria-label="声の設定">⚙</button><button id="voice" type="button" aria-pressed="false">読み上げ オフ</button></span>
-    <span id="status"><span class="dot" id="dot"></span><span id="stat">接続中…</span></span>
+    <div class="brand"><b>JARVIS</b><span id="ver">PERSONAL&nbsp;AI</span></div>
+    <span class="tools"><button id="gear" class="hbtn" type="button" aria-label="声の設定">⚙</button><button id="voice" class="hbtn" type="button" aria-pressed="false">読み上げ OFF</button></span>
   </header>
   <main>
     <div class="core">
-      <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
-        <g class="r1">
-          <circle cx="100" cy="100" r="94" stroke-width=".6" opacity=".35"/>
-          <circle cx="100" cy="100" r="94" stroke-width="3" stroke-dasharray="2 6.2" opacity=".55"/>
-        </g>
-        <g class="r2">
-          <path d="M100 18a82 82 0 0 1 71 41" stroke-width="5" stroke-linecap="round"/>
-          <path d="M171 141a82 82 0 0 1-71 41" stroke-width="5" stroke-linecap="round" opacity=".7"/>
-          <path d="M29 141a82 82 0 0 1 0-82" stroke-width="2" opacity=".5"/>
-        </g>
-        <g class="r3">
-          <circle cx="100" cy="100" r="66" stroke-width="1.2" stroke-dasharray="40 14 8 14" opacity=".8"/>
-        </g>
-        <circle cx="100" cy="100" r="52" stroke-width=".8" opacity=".4"/>
-        <g class="pulse">
-          <circle cx="100" cy="100" r="34" stroke-width="2"/>
-          <circle class="core-fill" cx="100" cy="100" r="24" opacity=".9"/>
-          <circle cx="100" cy="100" r="13" style="fill:var(--bg)" opacity=".55"/>
-        </g>
-      </svg>
-      <div class="state" id="state">待機中</div>
+      <canvas id="hud" aria-hidden="true"></canvas>
+      <div class="ro tl"><span>SYS TIME</span><b id="clk">--:--:--</b><span id="dte">----.--.--</span></div>
+      <div class="ro tr"><span><span class="k">LINK</span> <em class="lk" id="lnk">----</em></span><br><span><span class="k">MODEL</span> <em id="mdl">----</em></span><br><span><span class="k">VOICE</span> <em id="vst">----</em></span></div>
+      <div class="ro bl"><span><span class="k">SESSION</span> <em id="ses">00:00</em></span><br><span><span class="k">EXCHG</span> <em id="cnt">0</em></span></div>
+      <div class="ro br"><span><span class="k">RESP</span> <em id="rsp">--</em></span><div id="lat"></div></div>
+      <div class="state" id="state">STANDBY — 待機中</div>
+      <span id="stat" hidden></span><span id="dot" hidden></span>
     </div>
     <div class="log" id="log" aria-live="polite"></div>
   </main>
@@ -143,11 +170,36 @@ body[data-s=listen] #mic{background:var(--warm)}
 <script>
 {
 const $=id=>document.getElementById(id);
-const labels={idle:'待機中',listen:'聞いています…',think:'考えています…',speak:'話しています'};
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const labels={idle:'STANDBY — 待機中',listen:'LISTENING — 聞いています',think:'PROCESSING — 考えています',speak:'RESPONDING — 応答中'};
 const set=s=>{document.body.dataset.s=s;$('state').textContent=labels[s]};
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const now=()=>{const d=new Date();return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0')};
-const add=(who,text)=>{const el=document.createElement('div');el.className='msg'+(who==='me'?' me':'');el.innerHTML='<small>'+(who==='me'?'あなた':'JARVIS')+' · '+now()+'</small>'+esc(text);$('log').appendChild(el);$('log').scrollTop=1e9};
+const pad=n=>String(n).padStart(2,'0');
+const now=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
+/* 会話ログ。Jarvis の返事は 1 文字ずつ表示する */
+const add=(who,text)=>{
+  const el=document.createElement('div');el.className='msg'+(who==='me'?' me':'');
+  el.innerHTML='<small>'+(who==='me'?'YOU':'JARVIS')+' // '+now()+'</small><span></span>';
+  const body=el.lastChild; $('log').appendChild(el);
+  if(who==='me'||reduce){body.textContent=text;$('log').scrollTop=1e9;return}
+  const chars=[...text]; const step=Math.max(1,Math.ceil(chars.length/80)); let i=0;
+  body.classList.add('cur');
+  const tick=()=>{i=Math.min(chars.length,i+step);body.textContent=chars.slice(0,i).join('');$('log').scrollTop=1e9;
+    if(i<chars.length) setTimeout(tick,18); else body.classList.remove('cur')};
+  tick();
+};
+
+/* 計器：時刻・セッション時間・やり取りの回数・応答時間 */
+const t0=Date.now(); let exchanges=0; const lats=[];
+const W=['SUN','MON','TUE','WED','THU','FRI','SAT'];
+const clock=()=>{const d=new Date();
+  $('clk').textContent=pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());
+  $('dte').textContent=d.getFullYear()+'.'+pad(d.getMonth()+1)+'.'+pad(d.getDate())+' '+W[d.getDay()];
+  const s=Math.floor((Date.now()-t0)/1000); $('ses').textContent=pad(Math.floor(s/60))+':'+pad(s%60)};
+clock(); setInterval(clock,1000);
+const pushLatency=ms=>{exchanges++;$('cnt').textContent=exchanges;lats.push(ms);if(lats.length>12)lats.shift();
+  $('rsp').textContent=(ms/1000).toFixed(1)+'s';const mx=Math.max(3000,...lats);
+  $('lat').innerHTML=lats.map(v=>'<i style="height:'+Math.max(3,Math.round(v/mx*22))+'px"></i>').join('')};
 
 /* 接続先：同じサーバー上の Jarvis API（Tailscale 経由）。つながらないときはデモ表示 */
 let model='', live=false;
@@ -164,10 +216,12 @@ const connect=async()=>{
     if(!r.ok) throw new Error(r.status);
     const j=await r.json(); model=j.model||''; live=true;
     document.body.classList.add('on'); $('stat').textContent='オンライン · '+model;
+    $('lnk').textContent='ONLINE'; $('mdl').textContent=(model||'--').replace(/^gemini-/,'').replace(/-/,' ').toUpperCase();
     $('note').textContent='';
   }catch(e){
     live=false; document.body.classList.remove('on');
     $('stat').textContent='デモ表示（サーバー未接続）';
+    $('lnk').textContent='OFFLINE'; $('mdl').textContent='DEMO';
     $('note').textContent='サーバーにつながっていないため、返事はサンプルです。';
   }
 };
@@ -182,18 +236,99 @@ const askServer=async t=>{
     const j=await r.json();
     const text=(j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)||'（返事が空でした）';
     history.push({role:'assistant',content:text});
+    document.body.classList.remove('err'); $('lnk').textContent='ONLINE';
     return text;
   }catch(e){
     history.pop();
-    document.body.classList.add('err');
+    document.body.classList.add('err'); $('lnk').textContent='ERROR';
     return 'すみません、サーバーとの通信でエラーが起きました（'+(e.name==='AbortError'?'時間切れ':e.message)+'）。少し待ってからもう一度どうぞ。';
   }finally{clearTimeout(timer)}
 };
 
+/* 中央のコア（canvas）。AI 音声の再生中は実際の音量で波形が動く */
+let analyser=null; const freq=new Uint8Array(128);
+const cv=$('hud'), cx=cv.getContext('2d');
+let W2=0,H2=0,DPR=1;
+const fit=()=>{const r=cv.getBoundingClientRect();DPR=Math.min(2,devicePixelRatio||1);W2=r.width;H2=r.height;cv.width=Math.round(W2*DPR);cv.height=Math.round(H2*DPR)};
+new ResizeObserver(fit).observe(cv); fit();
+const SIG='95,216,255', AMB='255,179,71';
+const bars=new Float32Array(72);
+const bootStart=performance.now();
+let rot={a:0,b:0,c:0,d:0}, last=performance.now();
+const arc=(r,a0,a1,w,al,col)=>{cx.beginPath();cx.arc(0,0,r,a0,a1);cx.lineWidth=w;cx.strokeStyle='rgba('+col+','+al+')';cx.stroke()};
+const draw=t=>{
+  const dt=Math.min(.05,(t-last)/1000); last=t;
+  const s=document.body.dataset.s, col=s==='listen'?AMB:SIG;
+  const boot=reduce?1:Math.min(1,(t-bootStart)/1600), e=1-Math.pow(1-boot,3);
+  const k=reduce?.15:1, fast=s==='think'?4:1;
+  rot.a+=dt*.05*k; rot.b-=dt*.22*k*fast; rot.c+=dt*.4*k*fast; rot.d-=dt*.9*k*fast;
+  /* 音量：AI 音声は実測、それ以外は状態に合わせた動き */
+  let lv=[];
+  if(analyser){analyser.getByteFrequencyData(freq);for(let i=0;i<bars.length;i++){const f=freq[Math.floor(i/bars.length*64)+2]/255;lv.push(f)}}
+  else for(let i=0;i<bars.length;i++){const ph=t/1000;
+    lv.push(s==='speak'?(.25+.55*Math.abs(Math.sin(ph*9+i*.7))*Math.random()):s==='listen'?(.25+.2*Math.sin(ph*6+i*.35)):s==='think'?(.12+.5*Math.max(0,Math.cos(i/bars.length*6.283-ph*4))**6):(.05+.04*Math.sin(ph*1.5+i*.4)))}
+  for(let i=0;i<bars.length;i++) bars[i]+= (lv[i]-bars[i])*Math.min(1,dt*14);
+  const avg=bars.reduce((a,b)=>a+b,0)/bars.length;
+  cx.setTransform(DPR,0,0,DPR,0,0); cx.clearRect(0,0,W2,H2);
+  const R=Math.max(30,Math.min(W2*.5,H2*.5)*.99);
+  cx.translate(W2/2,H2/2);
+  cx.lineCap='butt';
+  /* 1. 外周の目盛り（ゆっくり回る） */
+  cx.save(); cx.rotate(rot.a);
+  const nT=120, shown=Math.floor(nT*e);
+  for(let i=0;i<shown;i++){const a=i/nT*Math.PI*2, L=i%10===0?R*.07:i%5===0?R*.045:R*.025;
+    cx.beginPath();cx.moveTo(Math.cos(a)*R,Math.sin(a)*R);cx.lineTo(Math.cos(a)*(R-L),Math.sin(a)*(R-L));
+    cx.lineWidth=i%10===0?1.4:.8;cx.strokeStyle='rgba('+SIG+','+(i%10===0?.8:.4)+')';cx.stroke()}
+  cx.fillStyle='rgba('+SIG+',.55)';cx.font=Math.max(8,R*.045)+'px "Share Tech Mono",monospace';cx.textAlign='center';cx.textBaseline='middle';
+  for(let i=0;i<12&&e>.6;i++){const a=i/12*Math.PI*2-Math.PI/2;cx.save();cx.rotate(a+Math.PI/2);cx.fillText(String(i*30).padStart(3,'0'),0,-(R*.86));cx.restore()}
+  cx.restore();
+  arc(R*.8,0,Math.PI*2*e,.8,.22,SIG);
+  /* 2. 太い弧（考え中は速く回る） */
+  cx.save(); cx.rotate(rot.b); cx.shadowColor='rgba('+SIG+',.8)'; cx.shadowBlur=10;
+  [[0,1.25],[1.6,.7],[2.7,.35],[3.5,1.5],[5.3,.5]].forEach(([a,l])=>arc(R*.74,a,a+l*e,R*.028,.85,SIG));
+  cx.restore();
+  /* 3. 細い破線リング（逆回転） */
+  cx.save(); cx.rotate(rot.c); cx.setLineDash([R*.06,R*.03,R*.01,R*.03]); arc(R*.66,0,Math.PI*2*e,1.2,.6,SIG); cx.setLineDash([]);
+  for(let i=0;i<3;i++){const a=i/3*Math.PI*2;cx.beginPath();cx.arc(Math.cos(a)*R*.66,Math.sin(a)*R*.66,R*.018,0,7);cx.fillStyle='rgba('+SIG+',.9)';cx.fill()}
+  cx.restore();
+  /* 4. 放射状の波形（声に合わせて伸びる） */
+  const r0=R*.44, maxL=R*.17;
+  cx.save(); cx.rotate(-Math.PI/2);
+  for(let i=0;i<bars.length;i++){const a=i/bars.length*Math.PI*2, L=(2+bars[i]*maxL)*e;
+    cx.beginPath();cx.moveTo(Math.cos(a)*r0,Math.sin(a)*r0);cx.lineTo(Math.cos(a)*(r0+L),Math.sin(a)*(r0+L));
+    cx.lineWidth=Math.max(1.5,R*.014);cx.strokeStyle='rgba('+col+','+(.35+bars[i]*.65)+')';cx.stroke()}
+  cx.restore();
+  /* 5. 考え中の走査 */
+  if(s==='think'){cx.save();cx.rotate(rot.d);const g=cx.createLinearGradient(0,0,R*.62,0);g.addColorStop(0,'rgba('+SIG+',0)');g.addColorStop(1,'rgba('+SIG+',.35)');
+    cx.beginPath();cx.moveTo(0,0);cx.arc(0,0,R*.62,-.5,0);cx.closePath();cx.fillStyle=g;cx.fill();cx.restore()}
+  /* 6. 内側の括弧リングと中心核 */
+  cx.save(); cx.rotate(-rot.c*.5);
+  for(let i=0;i<4;i++){const a=i*Math.PI/2+.18;arc(R*.38,a,a+(Math.PI/2-.36)*e,2,.9,col)}
+  cx.restore();
+  const cr=R*(.24+avg*.06);
+  const g=cx.createRadialGradient(0,0,0,0,0,cr*1.9);
+  g.addColorStop(0,'rgba(255,255,255,'+(.85*e)+')');g.addColorStop(.25,'rgba('+col+','+(.9*e)+')');g.addColorStop(.6,'rgba('+col+','+(.25*e)+')');g.addColorStop(1,'rgba('+col+',0)');
+  cx.beginPath();cx.arc(0,0,cr*1.9,0,7);cx.fillStyle=g;cx.fill();
+  cx.beginPath();cx.arc(0,0,cr,0,7);cx.lineWidth=1.5;cx.strokeStyle='rgba('+col+','+e+')';cx.stroke();
+  for(let i=0;i<3;i++){const a=rot.b*2+i*2.094;cx.beginPath();cx.moveTo(Math.cos(a)*cr*.45,Math.sin(a)*cr*.45);cx.lineTo(Math.cos(a)*cr*.95,Math.sin(a)*cr*.95);cx.lineWidth=2;cx.strokeStyle='rgba(1,8,12,.55)';cx.stroke()}
+  requestAnimationFrame(draw);
+};
+requestAnimationFrame(draw);
+
+/* 起動演出（文字が順に出て、消える） */
+(()=>{
+  const lines=['> JARVIS PERSONAL AI','> CORE ............ OK','> NEURAL LINK ..... OK','> VOICE SUBSYSTEM . OK','> SECURE CHANNEL .. TAILNET','> ONLINE'];
+  if(reduce){$('boot').remove();return}
+  let i=0; const out=$('bootTxt');
+  const next=()=>{out.textContent+=(i?'\n':'')+lines[i++]; if(i<lines.length) setTimeout(next,170); else setTimeout(()=>{$('boot').classList.add('done');setTimeout(()=>$('boot').remove(),600)},350)};
+  next();
+})();
+const paintVoiceStat=()=>{try{$('vst').textContent=!voiceOn?'MUTE':vcfg.engine==='ai'?'AI·'+vcfg.ai.toUpperCase():'DEVICE'}catch(e){}};
+
 /* 読み上げ（iPhone の音声合成） */
 let voiceOn=false;
 try{voiceOn=localStorage.getItem('jv-voice')==='1'}catch(e){}
-const paintVoice=()=>{$('voice').setAttribute('aria-pressed',voiceOn);$('voice').textContent='読み上げ '+(voiceOn?'オン':'オフ')};
+const paintVoice=()=>{$('voice').setAttribute('aria-pressed',voiceOn);$('voice').textContent='読み上げ '+(voiceOn?'ON':'OFF');paintVoiceStat()};
 paintVoice();
 $('voice').addEventListener('click',()=>{voiceOn=!voiceOn;paintVoice();try{localStorage.setItem('jv-voice',voiceOn?'1':'0')}catch(e){}
   if(voiceOn&&'speechSynthesis' in window){try{speechSynthesis.speak(new SpeechSynthesisUtterance(''))}catch(e){}}});
@@ -215,8 +350,8 @@ $('vclose').addEventListener('click',()=>$('dlg').close());
 const AI_VOICES=[['Charon','知的・落ち着き'],['Orus','力強い'],['Iapetus','はっきり'],['Algieba','なめらか'],['Rasalgethi','知的'],['Sadaltager','博識'],['Alnilam','きっぱり'],['Schedar','穏やか']];
 $('aisel').innerHTML=AI_VOICES.map(([n,d])=>'<option value="'+n+'">'+n+'（'+d+'）</option>').join('');
 const paintEng=()=>{$('veng').value=vcfg.engine;$('iosBox').hidden=vcfg.engine!=='ios';$('aiBox').hidden=vcfg.engine!=='ai';$('aisel').value=vcfg.ai;$('aifx').checked=!!vcfg.fx};
-$('veng').addEventListener('change',()=>{vcfg.engine=$('veng').value;saveV();paintEng()});
-$('aisel').addEventListener('change',()=>{vcfg.ai=$('aisel').value;saveV()});
+$('veng').addEventListener('change',()=>{vcfg.engine=$('veng').value;saveV();paintEng();paintVoiceStat()});
+$('aisel').addEventListener('change',()=>{vcfg.ai=$('aisel').value;saveV();paintVoiceStat()});
 $('aifx').addEventListener('change',()=>{vcfg.fx=$('aifx').checked;saveV()});
 let actx=null;
 const unlockAudio=()=>{try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;if(!actx)actx=new C();if(actx.state==='suspended')actx.resume()}catch(e){}};
@@ -231,7 +366,8 @@ const playAi=async text=>{
   const buf=await actx.decodeAudioData(await r.arrayBuffer());
   return new Promise(ok=>{
     stopAi(); const src=actx.createBufferSource(); src.buffer=buf; aiSrc=src;
-    let out=actx.destination;
+    const an=actx.createAnalyser(); an.fftSize=256; an.connect(actx.destination); analyser=an;
+    let out=an;
     if(vcfg.fx){ // 低音を少し削り、短い反響を重ねて機械っぽい響きにする
       const hp=actx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=140;
       const dry=actx.createGain(); dry.gain.value=0.85;
@@ -241,7 +377,7 @@ const playAi=async text=>{
       src.connect(hp); hp.connect(dry); dry.connect(out);
       hp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); wet.connect(out);
     } else src.connect(out);
-    src.onended=()=>{aiSrc=null;ok()}; src.start();
+    src.onended=()=>{aiSrc=null;analyser=null;ok()}; src.start();
   });
 };
 $('vsel').addEventListener('change',()=>{vcfg.name=$('vsel').value;saveV()});
@@ -280,8 +416,9 @@ const iosSpeak=(text,done)=>{
 let busy=false;
 const ask=async t=>{
   t=t.trim(); if(!t||busy) return; busy=true;
-  add('me',t); set('think');
+  add('me',t); set('think'); const t0=performance.now();
   const r= live ? await askServer(t) : await new Promise(ok=>setTimeout(()=>ok(demoReply(t)),900));
+  pushLatency(performance.now()-t0);
   add('jv',r); set('speak');
   let finished=false;
   const done=()=>{if(finished)return;finished=true;set('idle');busy=false};
@@ -310,6 +447,7 @@ $('mic').addEventListener('click',()=>{
   }catch(e){rec=null;set('idle');$('note').textContent='音声入力を開始できませんでした。'}
 });
 
+paintVoiceStat();
 add('jv','おかえりなさい。今日は何をしましょうか？');
 connect();
 }
