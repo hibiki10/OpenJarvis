@@ -103,13 +103,44 @@ ask_secret() {
     # 入力内容は画面に表示しない
     read -rsp "$label を貼り付けて Enter: " value < /dev/tty
     echo
+    # 複数行を貼り付けた場合に残る行を読み捨てる（次の質問に流れ込まないように）
+    while read -rs -t 0.3 _ < /dev/tty; do :; done
     # 貼り付け時に紛れ込んだ空白や改行を取り除く（キーやトークンに空白は含まれない）
     value="${value//[[:space:]]/}"
+    # 英数字と : _ - 以外（日本語など）が混ざっていたら入れ直してもらう
+    if [[ ! "$value" =~ ^[A-Za-z0-9:_-]+$ ]]; then
+      warn "英数字以外の文字が混ざっています。日本語入力をオフ（英数）にして、もう一度貼り付けてください。"
+      value=""
+    fi
   done
   set_secret "$key" "$value"
   echo "$key を保存しました。"
 }
+# 以前の実行で壊れた値（日本語や空白が混ざったもの）が保存されていたら消す
+for key in GEMINI_API_KEY TELEGRAM_BOT_TOKEN; do
+  saved="$(get_secret "$key")"
+  if [[ -n "$saved" && ! "$saved" =~ ^[A-Za-z0-9:_-]+$ ]]; then
+    warn "$key に英数字以外の文字が混ざっていたので、入れ直してください。"
+    set_secret "$key" ""
+  fi
+done
+
 ask_secret GEMINI_API_KEY "Gemini の API キー"
+
+# Gemini の API キーが使えるか確認する（間違っていれば入れ直してもらう）
+gemini_key_ok() {
+  local code
+  code="$(curl -s -o /dev/null -w '%{http_code}' \
+    -H "x-goog-api-key: $(get_secret GEMINI_API_KEY)" \
+    "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" || true)"
+  [[ "$code" == "200" ]]
+}
+until gemini_key_ok; do
+  warn "Gemini の API キーが正しくないようです。もう一度入力してください。"
+  set_secret GEMINI_API_KEY ""
+  ask_secret GEMINI_API_KEY "Gemini の API キー"
+done
+echo "Gemini の API キーを確認しました。"
 ask_secret TELEGRAM_BOT_TOKEN "Telegram ボットのトークン"
 
 # トークンが正しいか確認し、ボットのユーザー名を取得する（間違っていれば入れ直してもらう）
