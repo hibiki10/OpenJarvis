@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Jarvis コンソール</title>
+<meta name="claude:search" content="スマホで使う個人用AIアシスタントの画面。中央の光るリングが、待機・聞き取り・考え中・話し中の状態に合わせて動き、下の入力欄やマイクボタンから話しかけると返事が表示される。暗い背景に水色の線で描いたSF風のHUD（ヘッドアップディスプレイ）のような見た目。">
+<meta name="theme-color" content="#03141a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Noto+Sans+JP:wght@400;500&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#03141a;--bg2:#06222b;--ink:#e6f7fb;--dim:#7fa9b4;--ice:#7fe7ff;--line:#1d4a56;--warm:#ffb38a}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(120% 70% at 50% 32%,var(--bg2),var(--bg) 70%);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow:hidden}
+.app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-width:560px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;font:500 13px "Chakra Petch",sans-serif;color:var(--dim)}
+header b{font:600 22px "Chakra Petch",sans-serif;color:var(--ink);letter-spacing:.02em}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dim);margin-right:6px;vertical-align:1px}
+body.on .dot{background:var(--ice)}
+body.err .dot{background:var(--warm)}
+#status{order:3;flex-basis:100%}
+#voice{white-space:nowrap;min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--line);background:transparent;color:var(--dim);font:500 13px "Chakra Petch","Noto Sans JP",sans-serif}
+#voice[aria-pressed=true]{color:var(--ink);border-color:var(--ice)}
+main{display:grid;grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:8px;min-height:0}
+.core{display:grid;place-items:center;position:relative;min-height:0}
+svg.ring{width:min(78vw,340px,42vh);height:auto;overflow:visible}
+.ring circle,.ring path{fill:none;stroke:var(--ice)}
+.r1{transform-origin:50% 50%;animation:spin 28s linear infinite}
+.r2{transform-origin:50% 50%;animation:spin 16s linear infinite reverse}
+.r3{transform-origin:50% 50%;animation:spin 9s linear infinite}
+.pulse{transform-origin:50% 50%;transition:transform .3s}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes beat{50%{transform:scale(1.12)}}
+body[data-s=listen] .pulse{animation:beat .9s ease-in-out infinite}
+body[data-s=think] .r3{animation-duration:2.2s}
+body[data-s=think] .r2{animation-duration:4s}
+body[data-s=speak] .pulse{animation:beat .45s ease-in-out infinite}
+.ring .core-fill{fill:var(--ice);stroke:none}
+body[data-s=speak] .ring .core-fill{fill:var(--warm)}
+.state{position:absolute;bottom:2%;left:0;right:0;text-align:center;font:600 15px "Chakra Petch","Noto Sans JP",sans-serif;color:var(--ice)}
+.log{overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px;mask-image:linear-gradient(transparent,#000 18px)}
+.msg{max-width:88%;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(6,34,43,.75)}
+.msg.me{align-self:flex-end;border-color:transparent;background:#0f3a46}
+.msg small{display:block;font:500 12px "Chakra Petch",sans-serif;color:var(--dim);margin-bottom:2px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 0 10px;scrollbar-width:none}
+.chips button{flex:none;min-height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--line);background:transparent;color:var(--ink);font:14px "Noto Sans JP",sans-serif}
+form{display:grid;grid-template-columns:minmax(0,1fr) 56px;gap:10px;align-items:center}
+input{height:48px;border-radius:24px;border:1px solid var(--line);background:#041c23;color:var(--ink);font:16px "Noto Sans JP",sans-serif;padding:0 18px}
+input:focus,button:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
+#mic{width:56px;height:56px;border-radius:50%;border:0;background:var(--ice);color:#03141a;display:grid;place-items:center;cursor:pointer}
+body[data-s=listen] #mic{background:var(--warm)}
+.note{font-size:13px;color:var(--dim);text-align:center;margin:8px 0 0}
+@media(prefers-reduced-motion:reduce){.r1,.r2,.r3,.pulse{animation:none!important}}
+</style>
+</head>
+<body data-s="idle">
+<div class="app">
+  <header>
+    <b>JARVIS</b>
+    <button id="voice" type="button" aria-pressed="false">読み上げ オフ</button>
+    <span id="status"><span class="dot" id="dot"></span><span id="stat">接続中…</span></span>
+  </header>
+  <main>
+    <div class="core">
+      <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
+        <g class="r1">
+          <circle cx="100" cy="100" r="94" stroke-width=".6" opacity=".35"/>
+          <circle cx="100" cy="100" r="94" stroke-width="3" stroke-dasharray="2 6.2" opacity=".55"/>
+        </g>
+        <g class="r2">
+          <path d="M100 18a82 82 0 0 1 71 41" stroke-width="5" stroke-linecap="round"/>
+          <path d="M171 141a82 82 0 0 1-71 41" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+          <path d="M29 141a82 82 0 0 1 0-82" stroke-width="2" opacity=".5"/>
+        </g>
+        <g class="r3">
+          <circle cx="100" cy="100" r="66" stroke-width="1.2" stroke-dasharray="40 14 8 14" opacity=".8"/>
+        </g>
+        <circle cx="100" cy="100" r="52" stroke-width=".8" opacity=".4"/>
+        <g class="pulse">
+          <circle cx="100" cy="100" r="34" stroke-width="2"/>
+          <circle class="core-fill" cx="100" cy="100" r="24" opacity=".9"/>
+          <circle cx="100" cy="100" r="13" style="fill:var(--bg)" opacity=".55"/>
+        </g>
+      </svg>
+      <div class="state" id="state">待機中</div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+  </main>
+  <footer>
+    <div class="chips" id="chips"></div>
+    <form id="f">
+      <input id="q" autocomplete="off" placeholder="話しかける・入力する" aria-label="メッセージ">
+      <button id="mic" type="button" aria-label="音声で話す">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+    </form>
+    <p class="note" id="note"></p>
+  </footer>
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const labels={idle:'待機中',listen:'聞いています…',think:'考えています…',speak:'話しています'};
+const set=s=>{document.body.dataset.s=s;$('state').textContent=labels[s]};
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now=()=>{const d=new Date();return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0')};
+const add=(who,text)=>{const el=document.createElement('div');el.className='msg'+(who==='me'?' me':'');el.innerHTML='<small>'+(who==='me'?'あなた':'JARVIS')+' · '+now()+'</small>'+esc(text);$('log').appendChild(el);$('log').scrollTop=1e9};
+
+/* 接続先：同じサーバー上の Jarvis API（Tailscale 経由）。つながらないときはデモ表示 */
+let model='', live=false;
+const history=[];
+const demo=[
+  [/予定|スケジュール/,'（デモ）今日は大きな予定は入っていません。'],
+  [/こんにちは|誰/,'（デモ）こんにちは。私はあなた専用のアシスタント、Jarvisです。'],
+];
+const demoReply=t=>(demo.find(([r])=>r.test(t))||[0,'（デモ）サーバーにつながると、ここに本物の返事が出ます。'])[1];
+
+const connect=async()=>{
+  try{
+    const r=await fetch('v1/info',{cache:'no-store'});
+    if(!r.ok) throw new Error(r.status);
+    const j=await r.json(); model=j.model||''; live=true;
+    document.body.classList.add('on'); $('stat').textContent='オンライン · '+model;
+    $('note').textContent='';
+  }catch(e){
+    live=false; document.body.classList.remove('on');
+    $('stat').textContent='デモ表示（サーバー未接続）';
+    $('note').textContent='サーバーにつながっていないため、返事はサンプルです。';
+  }
+};
+
+const askServer=async t=>{
+  history.push({role:'user',content:t});
+  const ctl=new AbortController(); const timer=setTimeout(()=>ctl.abort(),90000);
+  try{
+    const r=await fetch('v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({model,messages:history.slice(-12)}),signal:ctl.signal});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const j=await r.json();
+    const text=(j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)||'（返事が空でした）';
+    history.push({role:'assistant',content:text});
+    return text;
+  }catch(e){
+    history.pop();
+    document.body.classList.add('err');
+    return 'すみません、サーバーとの通信でエラーが起きました（'+(e.name==='AbortError'?'時間切れ':e.message)+'）。少し待ってからもう一度どうぞ。';
+  }finally{clearTimeout(timer)}
+};
+
+/* 読み上げ（iPhone の音声合成） */
+let voiceOn=false;
+try{voiceOn=localStorage.getItem('jv-voice')==='1'}catch(e){}
+const paintVoice=()=>{$('voice').setAttribute('aria-pressed',voiceOn);$('voice').textContent='読み上げ '+(voiceOn?'オン':'オフ')};
+paintVoice();
+$('voice').addEventListener('click',()=>{voiceOn=!voiceOn;paintVoice();try{localStorage.setItem('jv-voice',voiceOn?'1':'0')}catch(e){}
+  if(voiceOn&&'speechSynthesis' in window){try{speechSynthesis.speak(new SpeechSynthesisUtterance(''))}catch(e){}}});
+const speak=(text,done)=>{
+  if(!voiceOn||!('speechSynthesis' in window)) return done();
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text.slice(0,600)); u.lang='ja-JP'; u.rate=1.05;
+    u.onend=done; u.onerror=done; speechSynthesis.speak(u);
+  }catch(e){done()}
+};
+
+let busy=false;
+const ask=async t=>{
+  t=t.trim(); if(!t||busy) return; busy=true;
+  add('me',t); set('think');
+  const r= live ? await askServer(t) : await new Promise(ok=>setTimeout(()=>ok(demoReply(t)),900));
+  add('jv',r); set('speak');
+  let finished=false;
+  const done=()=>{if(finished)return;finished=true;set('idle');busy=false};
+  if(voiceOn) speak(r,done); else setTimeout(done,Math.min(3000,800+r.length*30));
+};
+
+const chips=['今日やることを整理して','覚えていることを教えて','明日の朝のおすすめは？'];
+$('chips').innerHTML=chips.map(c=>'<button type="button">'+esc(c)+'</button>').join('');
+$('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b)ask(b.textContent)});
+$('f').addEventListener('submit',e=>{e.preventDefault();ask($('q').value);$('q').value=''});
+
+/* 音声入力（iPhone の音声認識） */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null;
+$('mic').addEventListener('click',()=>{
+  if(busy) return;
+  if(rec){try{rec.stop()}catch(e){} return}
+  if(!SR){$('note').textContent='このブラウザでは音声入力が使えません。文字で入力してください。';return}
+  try{
+    rec=new SR(); rec.lang='ja-JP'; rec.interimResults=true; rec.continuous=false;
+    let finalText='';
+    rec.onresult=e=>{let txt='';for(const r of e.results){txt+=r[0].transcript;if(r.isFinal)finalText=txt}$('q').value=txt};
+    rec.onerror=e=>{$('note').textContent='音声入力でエラー：'+e.error+'（マイクの許可を確認してください）'};
+    rec.onend=()=>{rec=null;const t=(finalText||$('q').value).trim();$('q').value='';set('idle');if(t)ask(t)};
+    rec.start(); set('listen');
+  }catch(e){rec=null;set('idle');$('note').textContent='音声入力を開始できませんでした。'}
+});
+
+add('jv','おかえりなさい。今日は何をしましょうか？');
+connect();
+}
+</script>
+</body>
+</html>
