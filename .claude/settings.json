@@ -7,8 +7,20 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/load-shared-knowledge.sh",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/shared_knowledge.py load",
             "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/shared_knowledge.py guard",
+            "timeout": 30
           }
         ]
       }
