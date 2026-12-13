@@ -30,11 +30,11 @@ HOST = "127.0.0.1"
 PORT = int(os.environ.get("JARVIS_TTS_PORT", "8001"))
 MAX_CHARS = 600
 DEFAULT_VOICE = os.environ.get("JARVIS_TTS_VOICE", "Charon")
-# 声の雰囲気（実在の人物の声を真似るのではなく、落ち着いた執事風の AI の話し方を指定する）
+# 声の雰囲気（実在の人物の声を真似るのではなく、落ち着いた執事風の AI の話し方を指定する）。
+# 長い日本語の指示はそのまま読み上げられることがあるため、
+# 「Say in a ... tone: 本文」の短い英語の形で指示する。空にすると本文だけを送る。
 STYLE = os.environ.get(
-    "JARVIS_TTS_STYLE",
-    "落ち着いていて上品な、知的な執事のような AI アシスタントとして、"
-    "やや低めの声で、穏やかに、聞き取りやすい速さで読み上げてください",
+    "JARVIS_TTS_STYLE", "Say in a calm, low, refined and polite tone, like a composed butler"
 )
 VOICE_RE = re.compile(r"^[A-Za-z]{2,20}$")
 
@@ -95,7 +95,7 @@ def pick_model() -> str:
 def synthesize(text: str, voice: str) -> bytes:
     model = pick_model()
     body = {
-        "contents": [{"parts": [{"text": f"{STYLE}：\n{text}"}]}],
+        "contents": [{"parts": [{"text": f"{STYLE}: {text}" if STYLE else text}]}],
         "generationConfig": {
             "responseModalities": ["AUDIO"],
             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},

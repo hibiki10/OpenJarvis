@@ -90,6 +90,7 @@ button:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
 #mic{position:relative;width:58px;height:58px;border-radius:50%;border:1.5px solid var(--sig);background:radial-gradient(circle,rgba(95,216,255,.35),rgba(4,30,40,.9) 70%);
   color:var(--sig);display:grid;place-items:center;cursor:pointer;box-shadow:0 0 18px rgba(95,216,255,.35)}
 #mic::before{content:"";position:absolute;inset:-6px;border-radius:50%;border:1px dashed var(--line);animation:spin 12s linear infinite}
+body.convo #mic::before{border-color:var(--amber);border-style:solid;opacity:.7}
 body[data-s=listen] #mic{border-color:var(--amber);color:var(--amber);background:radial-gradient(circle,rgba(255,179,71,.35),rgba(30,20,4,.9) 70%);box-shadow:0 0 22px rgba(255,179,71,.5)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .note{font-size:12px;color:var(--dim);text-align:center;margin:6px 0 0;min-height:1em}
@@ -166,6 +167,8 @@ dialog label.chk input{width:20px;height:20px;accent-color:var(--sig)}
   <label class="chk"><input id="aifx" type="checkbox"> AI らしい響きを加える</label>
   <p>落ち着いた執事のような話し方で読み上げます。返事から声が出るまで数秒かかります。使えないときは自動で iPhone の声になります。</p>
   </div>
+  <label class="chk"><input id="vcont" type="checkbox"> 続けて会話する（返事のあと自動で聞き取りを再開）</label>
+  <p>マイクを 1 回押すと会話が続きます。終えるときは、もう一度マイクを押すか「終わり」と話してください。しばらく何も話さないと自動で終わります。</p>
   <div class="row"><button id="vtest" type="button">試しに聞く</button><button id="vclose" type="button" class="pri">閉じる</button></div>
 </dialog>
 <script>
@@ -334,7 +337,7 @@ paintVoice();
 $('voice').addEventListener('click',()=>{voiceOn=!voiceOn;paintVoice();try{localStorage.setItem('jv-voice',voiceOn?'1':'0')}catch(e){}
   if(voiceOn&&'speechSynthesis' in window){try{speechSynthesis.speak(new SpeechSynthesisUtterance(''))}catch(e){}}});
 /* 声の設定（声の種類・速さ・高さ）。iPhone に入っている日本語の声から選ぶ */
-const vcfg={name:'',rate:1.05,pitch:1,engine:'ios',ai:'Charon',fx:true};
+const vcfg={name:'',rate:1.05,pitch:1,engine:'ios',ai:'Charon',fx:true,cont:true};
 try{Object.assign(vcfg,JSON.parse(localStorage.getItem('jv-voicecfg')||'{}'))}catch(e){}
 const saveV=()=>{try{localStorage.setItem('jv-voicecfg',JSON.stringify(vcfg))}catch(e){}};
 const jaVoices=()=>('speechSynthesis' in window?speechSynthesis.getVoices():[]).filter(v=>/^ja/i.test(v.lang));
@@ -350,15 +353,16 @@ $('vclose').addEventListener('click',()=>$('dlg').close());
 /* AI 音声（サーバーの /tts が Gemini で音声を作る） */
 const AI_VOICES=[['Charon','知的・落ち着き'],['Orus','力強い'],['Iapetus','はっきり'],['Algieba','なめらか'],['Rasalgethi','知的'],['Sadaltager','博識'],['Alnilam','きっぱり'],['Schedar','穏やか']];
 $('aisel').innerHTML=AI_VOICES.map(([n,d])=>'<option value="'+n+'">'+n+'（'+d+'）</option>').join('');
-const paintEng=()=>{$('veng').value=vcfg.engine;$('iosBox').hidden=vcfg.engine!=='ios';$('aiBox').hidden=vcfg.engine!=='ai';$('aisel').value=vcfg.ai;$('aifx').checked=!!vcfg.fx};
+const paintEng=()=>{$('vcont').checked=vcfg.cont!==false;$('veng').value=vcfg.engine;$('iosBox').hidden=vcfg.engine!=='ios';$('aiBox').hidden=vcfg.engine!=='ai';$('aisel').value=vcfg.ai;$('aifx').checked=!!vcfg.fx};
 $('veng').addEventListener('change',()=>{vcfg.engine=$('veng').value;saveV();paintEng();paintVoiceStat()});
 $('aisel').addEventListener('change',()=>{vcfg.ai=$('aisel').value;saveV();paintVoiceStat()});
 $('aifx').addEventListener('change',()=>{vcfg.fx=$('aifx').checked;saveV()});
+$('vcont').addEventListener('change',()=>{vcfg.cont=$('vcont').checked;saveV()});
 let actx=null;
 const unlockAudio=()=>{try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;if(!actx)actx=new C();if(actx.state==='suspended')actx.resume()}catch(e){}};
 ['click','touchend','submit'].forEach(ev=>document.addEventListener(ev,unlockAudio,{capture:true}));
-let aiSrc=null;
-const stopAi=()=>{if(aiSrc){try{aiSrc.onended=null;aiSrc.stop()}catch(e){}aiSrc=null}};
+let aiSrc=null, aiDone=null;
+const stopAi=()=>{if(aiSrc){try{aiSrc.onended=null;aiSrc.stop()}catch(e){}aiSrc=null}const d=aiDone;aiDone=null;if(d)d()};
 const playAi=async text=>{
   unlockAudio(); if(!actx) throw new Error('no audio');
   const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),45000);
@@ -378,7 +382,7 @@ const playAi=async text=>{
       src.connect(hp); hp.connect(dry); dry.connect(out);
       hp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); wet.connect(out);
     } else src.connect(out);
-    src.onended=()=>{aiSrc=null;analyser=null;ok()}; src.start();
+    aiDone=ok; src.onended=()=>{aiSrc=null;analyser=null;aiDone=null;ok()}; src.start();
   });
 };
 $('vsel').addEventListener('change',()=>{vcfg.name=$('vsel').value;saveV()});
@@ -422,7 +426,7 @@ const ask=async t=>{
   pushLatency(performance.now()-t0);
   add('jv',r); set('speak');
   let finished=false;
-  const done=()=>{if(finished)return;finished=true;set('idle');busy=false};
+  const done=()=>{if(finished)return;finished=true;set('idle');busy=false;if(convo)setTimeout(()=>{if(convo&&!busy&&!rec)listen()},350)};
   if(voiceOn) speak(r,done); else setTimeout(done,Math.min(3000,800+r.length*30));
 };
 
@@ -431,21 +435,31 @@ $('chips').innerHTML=chips.map(c=>'<button type="button">'+esc(c)+'</button>').j
 $('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b)ask(b.textContent)});
 $('f').addEventListener('submit',e=>{e.preventDefault();ask($('q').value);$('q').value=''});
 
-/* 音声入力（iPhone の音声認識） */
+/* 音声入力（iPhone の音声認識）。「続けて会話する」がオンなら、返事のあと自動で聞き取りを再開する */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let rec=null;
-$('mic').addEventListener('click',()=>{
-  if(busy) return;
-  if(rec){try{rec.stop()}catch(e){} return}
-  if(!SR){$('note').textContent='このブラウザでは音声入力が使えません。文字で入力してください。';return}
+let rec=null, convo=false, silent=0;
+const END=/^(終わり|おわり|おしまい|ストップ|会話終了|もういい|ありがとう(、|。)?(終わり|おしまい))[。！!]*$/;
+const setConvo=on=>{convo=on;document.body.classList.toggle('convo',on);$('note').textContent=on?'会話モード：マイクをもう一度押すか「終わり」で終了':''};
+const stopAll=()=>{setConvo(false);if(rec){try{rec.abort()}catch(e){}rec=null}stopAi();try{speechSynthesis.cancel()}catch(e){}set('idle')};
+const listen=()=>{
+  if(!SR){$('note').textContent='このブラウザでは音声入力が使えません。文字で入力してください。';setConvo(false);return}
   try{
     rec=new SR(); rec.lang='ja-JP'; rec.interimResults=true; rec.continuous=false;
     let finalText='';
     rec.onresult=e=>{let txt='';for(const r of e.results){txt+=r[0].transcript;if(r.isFinal)finalText=txt}$('q').value=txt};
-    rec.onerror=e=>{$('note').textContent='音声入力でエラー：'+e.error+'（マイクの許可を確認してください）'};
-    rec.onend=()=>{rec=null;const t=(finalText||$('q').value).trim();$('q').value='';set('idle');if(t)ask(t)};
+    rec.onerror=e=>{if(e.error==='no-speech'||e.error==='aborted')return;$('note').textContent='音声入力でエラー：'+e.error+'（マイクの許可を確認してください）';setConvo(false)};
+    rec.onend=()=>{rec=null;const t=(finalText||$('q').value).trim();$('q').value='';set('idle');
+      if(!t){ if(convo&&++silent<2){listen();return} setConvo(false);return } // 2 回続けて無言なら終了
+      silent=0;
+      if(convo&&END.test(t.replace(/\s/g,''))){add('me',t);add('jv','かしこまりました。また呼んでください。');setConvo(false);return}
+      ask(t)};
     rec.start(); set('listen');
-  }catch(e){rec=null;set('idle');$('note').textContent='音声入力を開始できませんでした。'}
+  }catch(e){rec=null;set('idle');setConvo(false);$('note').textContent='音声入力を開始できませんでした。'}
+};
+$('mic').addEventListener('click',()=>{
+  if(convo||rec){stopAll();return}          // 会話中・聞き取り中はマイクで終了
+  if(busy) return;
+  silent=0; setConvo(vcfg.cont!==false); listen();
 });
 
 paintVoiceStat();
