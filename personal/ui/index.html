@@ -41,6 +41,8 @@ dialog .row{display:flex;gap:10px;margin-top:18px}
 dialog .row button{flex:1;min-height:44px;border-radius:22px;border:1px solid var(--line);background:transparent;color:var(--ink);font:15px "Noto Sans JP",sans-serif}
 dialog .row button.pri{background:var(--ice);color:#03141a;border:0}
 dialog p{font-size:13px;color:var(--dim);margin:10px 0 0}
+dialog label.chk{display:flex;align-items:center;gap:8px;color:var(--ink);margin-top:14px}
+dialog label.chk input{width:20px;height:20px}
 main{display:grid;grid-template-rows:minmax(0,1.15fr) minmax(0,1fr);gap:8px;min-height:0}
 .core{position:relative;min-height:0}
 svg.ring{position:absolute;inset:4px 0 22px;margin:auto;width:100%;height:calc(100% - 26px);max-width:340px;max-height:340px;overflow:visible}
@@ -119,6 +121,9 @@ body[data-s=listen] #mic{background:var(--warm)}
 </div>
 <dialog id="dlg">
   <h2>声の設定</h2>
+  <label for="veng">声の種類</label>
+  <select id="veng"><option value="ios">iPhone の声（すぐ・オフラインでも可）</option><option value="ai">AI 音声（Gemini・自然な声）</option></select>
+  <div id="iosBox">
   <label for="vsel">声</label>
   <select id="vsel"></select>
   <label for="vrate">速さ <span id="vrateV"></span></label>
@@ -126,6 +131,13 @@ body[data-s=listen] #mic{background:var(--warm)}
   <label for="vpitch">高さ <span id="vpitchV"></span></label>
   <input id="vpitch" type="range" min="0.5" max="1.5" step="0.05">
   <p>声の種類を増やすには：iPhone の「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」→「日本語」で、好きな声をダウンロードしてください。</p>
+  </div>
+  <div id="aiBox" hidden>
+  <label for="aisel">声</label>
+  <select id="aisel"></select>
+  <label class="chk"><input id="aifx" type="checkbox"> AI らしい響きを加える</label>
+  <p>落ち着いた執事のような話し方で読み上げます。返事から声が出るまで数秒かかります。使えないときは自動で iPhone の声になります。</p>
+  </div>
   <div class="row"><button id="vtest" type="button">試しに聞く</button><button id="vclose" type="button" class="pri">閉じる</button></div>
 </dialog>
 <script>
@@ -186,7 +198,7 @@ paintVoice();
 $('voice').addEventListener('click',()=>{voiceOn=!voiceOn;paintVoice();try{localStorage.setItem('jv-voice',voiceOn?'1':'0')}catch(e){}
   if(voiceOn&&'speechSynthesis' in window){try{speechSynthesis.speak(new SpeechSynthesisUtterance(''))}catch(e){}}});
 /* 声の設定（声の種類・速さ・高さ）。iPhone に入っている日本語の声から選ぶ */
-const vcfg={name:'',rate:1.05,pitch:1};
+const vcfg={name:'',rate:1.05,pitch:1,engine:'ios',ai:'Charon',fx:true};
 try{Object.assign(vcfg,JSON.parse(localStorage.getItem('jv-voicecfg')||'{}'))}catch(e){}
 const saveV=()=>{try{localStorage.setItem('jv-voicecfg',JSON.stringify(vcfg))}catch(e){}};
 const jaVoices=()=>('speechSynthesis' in window?speechSynthesis.getVoices():[]).filter(v=>/^ja/i.test(v.lang));
@@ -197,8 +209,41 @@ const fillVoices=()=>{
 };
 const paintV=()=>{$('vrate').value=vcfg.rate;$('vpitch').value=vcfg.pitch;$('vrateV').textContent='×'+Number(vcfg.rate).toFixed(2);$('vpitchV').textContent='×'+Number(vcfg.pitch).toFixed(2)};
 if('speechSynthesis' in window){fillVoices();speechSynthesis.addEventListener?.('voiceschanged',fillVoices)}
-$('gear').addEventListener('click',()=>{fillVoices();paintV();$('dlg').showModal()});
+$('gear').addEventListener('click',()=>{fillVoices();paintV();paintEng();$('dlg').showModal()});
 $('vclose').addEventListener('click',()=>$('dlg').close());
+/* AI 音声（サーバーの /tts が Gemini で音声を作る） */
+const AI_VOICES=[['Charon','知的・落ち着き'],['Orus','力強い'],['Iapetus','はっきり'],['Algieba','なめらか'],['Rasalgethi','知的'],['Sadaltager','博識'],['Alnilam','きっぱり'],['Schedar','穏やか']];
+$('aisel').innerHTML=AI_VOICES.map(([n,d])=>'<option value="'+n+'">'+n+'（'+d+'）</option>').join('');
+const paintEng=()=>{$('veng').value=vcfg.engine;$('iosBox').hidden=vcfg.engine!=='ios';$('aiBox').hidden=vcfg.engine!=='ai';$('aisel').value=vcfg.ai;$('aifx').checked=!!vcfg.fx};
+$('veng').addEventListener('change',()=>{vcfg.engine=$('veng').value;saveV();paintEng()});
+$('aisel').addEventListener('change',()=>{vcfg.ai=$('aisel').value;saveV()});
+$('aifx').addEventListener('change',()=>{vcfg.fx=$('aifx').checked;saveV()});
+let actx=null;
+const unlockAudio=()=>{try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;if(!actx)actx=new C();if(actx.state==='suspended')actx.resume()}catch(e){}};
+['click','touchend','submit'].forEach(ev=>document.addEventListener(ev,unlockAudio,{capture:true}));
+let aiSrc=null;
+const stopAi=()=>{if(aiSrc){try{aiSrc.onended=null;aiSrc.stop()}catch(e){}aiSrc=null}};
+const playAi=async text=>{
+  unlockAudio(); if(!actx) throw new Error('no audio');
+  const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),45000);
+  let r; try{r=await fetch('tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:text.slice(0,600),voice:vcfg.ai}),signal:ctl.signal})}finally{clearTimeout(t)}
+  if(!r.ok) throw new Error('tts '+r.status);
+  const buf=await actx.decodeAudioData(await r.arrayBuffer());
+  return new Promise(ok=>{
+    stopAi(); const src=actx.createBufferSource(); src.buffer=buf; aiSrc=src;
+    let out=actx.destination;
+    if(vcfg.fx){ // 低音を少し削り、短い反響を重ねて機械っぽい響きにする
+      const hp=actx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=140;
+      const dry=actx.createGain(); dry.gain.value=0.85;
+      const dl=actx.createDelay(); dl.delayTime.value=0.012;
+      const fb=actx.createGain(); fb.gain.value=0.28;
+      const wet=actx.createGain(); wet.gain.value=0.35;
+      src.connect(hp); hp.connect(dry); dry.connect(out);
+      hp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); wet.connect(out);
+    } else src.connect(out);
+    src.onended=()=>{aiSrc=null;ok()}; src.start();
+  });
+};
 $('vsel').addEventListener('change',()=>{vcfg.name=$('vsel').value;saveV()});
 $('vrate').addEventListener('input',()=>{vcfg.rate=+$('vrate').value;saveV();paintV()});
 $('vpitch').addEventListener('input',()=>{vcfg.pitch=+$('vpitch').value;saveV();paintV()});
@@ -207,12 +252,25 @@ const utter=text=>{
   const v=jaVoices().find(v=>v.name===vcfg.name); if(v) u.voice=v;
   return u;
 };
-$('vtest').addEventListener('click',()=>{
+$('vtest').addEventListener('click',async()=>{
+  const t='こんにちは。ジャーヴィスです。この声でよろしいですか？';
+  if(vcfg.engine==='ai'){$('vtest').disabled=true;$('vtest').textContent='準備中…';
+    try{await playAi(t)}catch(e){$('note').textContent='AI 音声を使えませんでした（'+e.message+'）';alert('AI 音声を使えませんでした。サーバー側の準備（setup-tts.sh）が必要です。')}
+    finally{$('vtest').disabled=false;$('vtest').textContent='試しに聞く'}
+    return}
   if(!('speechSynthesis' in window)) return;
-  speechSynthesis.cancel(); speechSynthesis.speak(utter('こんにちは。ジャーヴィスです。この声でよろしいですか？'));
+  speechSynthesis.cancel(); speechSynthesis.speak(utter(t));
 });
 const speak=(text,done)=>{
-  if(!voiceOn||!('speechSynthesis' in window)) return done();
+  if(!voiceOn) return done();
+  if(vcfg.engine==='ai'){
+    playAi(text).then(done,e=>{$('note').textContent='AI 音声を使えなかったため、iPhone の声で読み上げます（'+e.message+'）';iosSpeak(text,done)});
+    return;
+  }
+  iosSpeak(text,done);
+};
+const iosSpeak=(text,done)=>{
+  if(!('speechSynthesis' in window)) return done();
   try{
     speechSynthesis.cancel();
     const u=utter(text); u.onend=done; u.onerror=done; speechSynthesis.speak(u);
