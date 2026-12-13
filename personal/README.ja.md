@@ -12,6 +12,7 @@ OpenJarvis を個人アシスタントとして使うための設定ファイル
 | `create-vm.sh` | Cloud Shell から無料枠のサーバーを作り、セットアップまで行うスクリプト |
 | `setup-tailscale.sh` | サーバーを Tailscale につなぎ、スマホ用の画面を自分の端末だけに配信するスクリプト |
 | `setup-tts.sh`・`tts/` | 画面の「AI 音声」用の読み上げサーバー（Gemini の音声生成） |
+| `briefing/` | 「おはよう」で天気とニュースを返す朝のブリーフィング（設定例 `briefing.example.toml`） |
 | `ui/` | スマホ用の Jarvis 画面（ホログラム風 HUD。ホーム画面に追加して使う。音声入力・読み上げ対応） |
 | `setup-server.sh` | クラウドのサーバーに一式をセットアップするスクリプト（スマホだけで始める場合） |
 | `.gitignore` | 秘密情報・個人データの除外設定 |
@@ -107,6 +108,31 @@ gcloud compute ssh jarvis --zone=us-central1-a -- -t "cd ~/OpenJarvis && git pul
 - 料金：課金を設定していない API キーなら請求は発生しない（無料枠を超えるとエラーになり、iPhone の声に切り替わる）。無料枠では送った文章が Google の改善に使われる場合がある。
 
 できないこと：「Hey Jarvis」のような常時待ち受けは、iPhone の制限でできない（画面を開いてマイクボタンを押す）。
+
+## 朝のブリーフィング（「おはよう」）
+
+スマホ用の画面や Telegram で「おはよう」「おはようございます、ジャービス」などと話しかけると、
+普通の会話の代わりに、次の内容をまとめて返す（`personal/briefing/`）。
+
+- 設定した地点ごとの今日の天気・気温・降水確率（気象庁の予報データ、キー不要）
+- ニュースの見出し（既定は NHK の主要ニュース 3 件）
+- 最後に短い締めの一言
+
+### 設定（地点は自分のサーバーにだけ書く）
+```bash
+cp ~/OpenJarvis/personal/briefing/briefing.example.toml ~/.openjarvis/briefing.toml
+nano ~/.openjarvis/briefing.toml   # 地点の名前とコードを書き換える
+sudo systemctl restart jarvis
+```
+- 地点のコード（府県予報区・一次細分区域・気温の地点）は、ひな形のコメントにある気象庁のデータで確認する。
+- 設定ファイルがない場合は、天気の代わりに「地点が設定されていません」と伝える。
+
+### 仕組みと注意
+- 話しかけたときにデータを取りに行くため、返事までふだんより数秒長くかかる（同じデータは 10 分間使い回す）。
+- 取得に失敗した項目は「取得できませんでした」と伝え、ほかの項目はそのまま返す。
+- 気象庁の予報 JSON は正式に仕様が公開されたものではないため、形式が変わったら `morning.py` の修正が必要。
+- `personal/run.sh` がリポジトリのルートを `PYTHONPATH` に加えて、本体から `personal.briefing` を読み込む。本体側の変更は `server/routes.py`（画面）と `system/core.py`（Telegram）の数行だけ。
+- テスト：`python3 -m pytest personal/briefing/test_morning.py`
 
 ## セットアップ手順（PC で動かす場合）
 
