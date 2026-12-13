@@ -24,7 +24,7 @@ fi
 
 # ---------------------------------------------------------------- swap
 step "1/7 メモリ不足対策（スワップ 2GB）"
-if [[ $(swapon --noheadings --show | wc -l) -eq 0 ]]; then
+if [[ $(sudo swapon --noheadings --show | wc -l) -eq 0 ]]; then
   sudo fallocate -l 2G /swapfile
   sudo chmod 600 /swapfile
   sudo mkswap /swapfile >/dev/null
@@ -38,6 +38,7 @@ fi
 # ---------------------------------------------------------------- packages
 step "2/7 必要なパッケージのインストール"
 # 起動直後は自動更新が apt を使っていることがあるので、終わるまで待つ（最大10分）
+echo "サーバーの自動更新が終わるのを待っています（数分かかることがあります）..."
 for _ in $(seq 1 120); do
   pgrep -x unattended-upgr >/dev/null || pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || break
   sleep 5
