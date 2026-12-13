@@ -111,10 +111,10 @@ ask_secret() {
     value="${value//$'\e'/}"
     # 貼り付け時に紛れ込んだ空白や改行を取り除く（キーやトークンに空白は含まれない）
     value="${value//[[:space:]]/}"
-    # 英数字と : _ - 以外（日本語など）が混ざっていたら入れ直してもらう
-    if [[ -n "$value" && ! "$value" =~ ^[A-Za-z0-9:_-]+$ ]]; then
+    # 英数字と . : _ - 以外（日本語など）が混ざっていたら入れ直してもらう
+    if [[ -n "$value" && ! "$value" =~ ^[A-Za-z0-9.:_-]+$ ]]; then
       local bad
-      bad="$(printf '%s' "$value" | tr -d 'A-Za-z0-9:_-' | head -c 20)"
+      bad="$(printf '%s' "$value" | tr -d 'A-Za-z0-9.:_-' | head -c 20)"
       warn "英数字以外の文字（${bad}）が混ざっています。もう一度貼り付けてください。"
       value=""
     elif [[ -n "$value" ]]; then
@@ -128,7 +128,7 @@ ask_secret() {
 # 以前の実行で壊れた値（日本語や空白が混ざったもの）が保存されていたら消す
 for key in GEMINI_API_KEY TELEGRAM_BOT_TOKEN; do
   saved="$(get_secret "$key")"
-  if [[ -n "$saved" && ! "$saved" =~ ^[A-Za-z0-9:_-]+$ ]]; then
+  if [[ -n "$saved" && ! "$saved" =~ ^[A-Za-z0-9.:_-]+$ ]]; then
     warn "$key に英数字以外の文字が混ざっていたので、入れ直してください。"
     set_secret "$key" ""
   fi
@@ -142,7 +142,14 @@ gemini_key_ok() {
   code="$(curl -s -o /dev/null -w '%{http_code}' \
     -H "x-goog-api-key: $(get_secret GEMINI_API_KEY)" \
     "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" || true)"
-  [[ "$code" == "200" ]]
+  case "$code" in
+    200) return 0 ;;
+    400|401|403) return 1 ;;
+    *)
+      # ネットワークの都合などで確認できないときは、止めずに先へ進む
+      warn "Gemini の API キーを確認できませんでした（応答: ${code}）。このまま進めます。"
+      return 0 ;;
+  esac
 }
 until gemini_key_ok; do
   warn "Gemini の API キーが正しくないようです。もう一度入力してください。"
