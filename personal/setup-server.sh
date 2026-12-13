@@ -105,12 +105,21 @@ ask_secret() {
     echo
     # 複数行を貼り付けた場合に残る行を読み捨てる（次の質問に流れ込まないように）
     while read -rs -t 0.3 _ < /dev/tty; do :; done
+    # ブラウザのターミナルが貼り付け時に付ける目に見えない記号（ESC[200~ と ESC[201~）を取り除く
+    value="${value//$'\e[200~'/}"
+    value="${value//$'\e[201~'/}"
+    value="${value//$'\e'/}"
     # 貼り付け時に紛れ込んだ空白や改行を取り除く（キーやトークンに空白は含まれない）
     value="${value//[[:space:]]/}"
     # 英数字と : _ - 以外（日本語など）が混ざっていたら入れ直してもらう
-    if [[ ! "$value" =~ ^[A-Za-z0-9:_-]+$ ]]; then
-      warn "英数字以外の文字が混ざっています。日本語入力をオフ（英数）にして、もう一度貼り付けてください。"
+    if [[ -n "$value" && ! "$value" =~ ^[A-Za-z0-9:_-]+$ ]]; then
+      local bad
+      bad="$(printf '%s' "$value" | tr -d 'A-Za-z0-9:_-' | head -c 20)"
+      warn "英数字以外の文字（${bad}）が混ざっています。もう一度貼り付けてください。"
       value=""
+    elif [[ -n "$value" ]]; then
+      # 何が入ったか確認できるよう、最初と最後の4文字と文字数だけ表示する
+      echo "受け取りました: ${value:0:4}…${value: -4}（${#value}文字）"
     fi
   done
   set_secret "$key" "$value"
