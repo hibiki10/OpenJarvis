@@ -1,0 +1,29 @@
+# 朝のブリーフィングの設定例
+# 使い方: cp personal/briefing/briefing.example.toml ~/.openjarvis/briefing.toml
+# 実際の地点（自宅・勤務地など）は ~/.openjarvis/briefing.toml にだけ書き、リポジトリには書かない。
+
+timezone = "Asia/Tokyo"
+call_name = ""          # 呼びかけに使う名前（空なら付けない）
+
+# 天気の地点（いくつでも追加できる）。コードは気象庁の地域コード。
+#   office     : 府県予報区（例：東京都 130000、大阪府 270000）
+#   area       : 一次細分区域（例：東京地方 130010、大阪府 270000）
+#   temp_point : 気温の地点（例：東京 44132、大阪 62078）
+# コードは https://www.jma.go.jp/bosai/common/const/area.json と、
+# 予報 JSON（https://www.jma.go.jp/bosai/forecast/data/forecast/<office>.json）で確認できる。
+
+[[places]]
+label = "地点1"
+office = "130000"
+area = "130010"
+temp_point = "44132"
+
+[[places]]
+label = "地点2"
+office = "270000"
+area = "270000"
+temp_point = "62078"
+
+[news]
+feeds = ["https://www3.nhk.or.jp/rss/news/cat0.xml"]   # NHK 主要ニュース
+count = 3

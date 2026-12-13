@@ -34,6 +34,31 @@ from openjarvis.server.models import (
 router = APIRouter()
 
 
+# --- フォーク独自：「おはよう」を朝のブリーフィングに差し替える（personal/briefing）---
+def _morning_briefing_prompt(text: str) -> str | None:
+    try:
+        from personal.briefing.morning import build_prompt_if_greeting
+    except ImportError:
+        return None
+    try:
+        return build_prompt_if_greeting(text)
+    except Exception:
+        logging.getLogger(__name__).exception("朝のブリーフィングの準備に失敗")
+        return None
+
+
+async def _apply_morning_briefing(request_body: ChatCompletionRequest) -> None:
+    """最後の発話があいさつなら、その内容をブリーフィング用の指示に置き換える。"""
+    if not request_body.messages or request_body.tools:
+        return
+    last = request_body.messages[-1]
+    if last.role != "user" or not last.content:
+        return
+    prompt = await asyncio.to_thread(_morning_briefing_prompt, last.content)
+    if prompt is not None:
+        last.content = prompt
+
+
 def _to_messages(chat_messages) -> list[Message]:
     """Convert Pydantic ChatMessage objects to core Message objects."""
     messages = []
@@ -159,6 +184,7 @@ def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message
 @router.post("/v1/chat/completions")
 async def chat_completions(request_body: ChatCompletionRequest, request: Request):
     """Handle chat completion requests (streaming and non-streaming)."""
+    await _apply_morning_briefing(request_body)  # フォーク独自
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model

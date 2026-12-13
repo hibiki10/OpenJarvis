@@ -34,5 +34,8 @@ if [[ " $* " != *" --model "* && " $* " != *" -m "* && -f "${CONFIG_FILE}" ]]; t
   fi
 fi
 
+# フォーク独自の機能（personal/briefing など）を読み込めるよう、リポジトリのルートを PYTHONPATH に加える
+export PYTHONPATH="$(pwd)${PYTHONPATH:+:${PYTHONPATH}}"
+
 # API サーバーと Gemini（cloud エンジン）用の追加パッケージも含めて起動する
 exec "${UV}" run --extra server --extra inference-google jarvis serve "${MODEL_ARGS[@]}" "$@"

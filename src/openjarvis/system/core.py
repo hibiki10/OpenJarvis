@@ -49,6 +49,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+# --- フォーク独自：「おはよう」を朝のブリーフィングに差し替える（personal/briefing）---
+def _morning_briefing_prompt(text: str) -> Optional[str]:
+    try:
+        from personal.briefing.morning import build_prompt_if_greeting
+    except ImportError:
+        return None
+    try:
+        return build_prompt_if_greeting(text)
+    except Exception:
+        logger.exception("朝のブリーフィングの準備に失敗")
+        return None
+
+
 @dataclass
 class JarvisSystem:
     """Fully wired system -- the single source of truth for primitive composition."""
@@ -235,10 +248,12 @@ class JarvisSystem:
                 prior_msgs.append(Message(role=role, content=sm.content))
 
             reply = ""
+            # フォーク独自：「おはよう」なら朝のブリーフィングの指示に差し替える
+            query = _morning_briefing_prompt(cm.content) or cm.content
             try:
                 if _system.agent_name and _system.agent_name != "none":
                     result = _system.ask(
-                        cm.content,
+                        query,
                         context=False,
                         agent=_system.agent_name,
                         prior_messages=prior_msgs,
@@ -246,7 +261,7 @@ class JarvisSystem:
                     reply = result.get("content", "")
                 else:
                     result = _system.ask(
-                        cm.content,
+                        query,
                         context=False,
                         prior_messages=prior_msgs,
                     )
