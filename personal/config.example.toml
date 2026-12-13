@@ -6,7 +6,7 @@
 default = "cloud"          # PCへ移行したら "ollama" に変更
 
 [intelligence]
-default_model = "gemini-2.5-flash"   # ollama 移行時はローカルモデル名に変更
+default_model = "gemini-3.5-flash-lite"   # ollama 移行時はローカルモデル名に変更
 
 [memory]
 enabled = true             # 会話から事実を抽出して保存する（memory_facts.jsonl）

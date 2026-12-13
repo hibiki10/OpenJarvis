@@ -5,7 +5,7 @@ OpenJarvis を個人アシスタントとして使うための設定ファイル
 
 | ファイル | 内容 |
 | --- | --- |
-| `config.example.toml` | 設定ファイルの例（cloud エンジン + gemini-2.5-flash、記憶・Telegram 有効） |
+| `config.example.toml` | 設定ファイルの例（cloud エンジン + gemini-3.5-flash-lite、記憶・Telegram 有効） |
 | `SOUL.ja.md` | 日本語の人格設定（`~/.openjarvis/SOUL.md` にコピーして使う） |
 | `secrets.env.example` | 秘密情報ファイルのひな形（キー名のみ） |
 | `run.sh` | 秘密情報を読み込んで `uv run jarvis serve` を起動するスクリプト |
