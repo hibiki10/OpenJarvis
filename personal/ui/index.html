@@ -165,7 +165,7 @@ dialog label.chk input{width:20px;height:20px;accent-color:var(--sig)}
   <label for="aisel">声</label>
   <select id="aisel"></select>
   <label class="chk"><input id="aifx" type="checkbox"> AI らしい響きを加える</label>
-  <p>落ち着いた執事のような話し方で読み上げます。返事から声が出るまで数秒かかります。使えないときは自動で iPhone の声になります。</p>
+  <p>自然な声で読み上げます。最初の 1 文から順に再生するので、少し待つと声が出ます。使えないときは自動で iPhone の声になります。</p>
   </div>
   <label class="chk"><input id="vcont" type="checkbox"> 続けて会話する（返事のあと自動で聞き取りを再開）</label>
   <p>マイクを 1 回押すと会話が続きます。終えるときは、もう一度マイクを押すか「終わり」と話してください。しばらく何も話さないと自動で終わります。</p>
@@ -362,28 +362,55 @@ let actx=null;
 const unlockAudio=()=>{try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;if(!actx)actx=new C();if(actx.state==='suspended')actx.resume()}catch(e){}};
 ['click','touchend','submit'].forEach(ev=>document.addEventListener(ev,unlockAudio,{capture:true}));
 let aiSrc=null, aiDone=null;
-const stopAi=()=>{if(aiSrc){try{aiSrc.onended=null;aiSrc.stop()}catch(e){}aiSrc=null}const d=aiDone;aiDone=null;if(d)d()};
+const stopAi=()=>{aiGen++;if(aiSrc){try{aiSrc.onended=null;aiSrc.stop()}catch(e){}aiSrc=null}const d=aiDone;aiDone=null;if(d)d()};
+/* 返事を「最初の 1 文」と「残り」に分け、最初の 1 文が届きしだい再生する（待ち時間を短くする） */
+const splitTts=text=>{
+  text=text.replace(/\s+/g,' ').trim().slice(0,600);
+  const m=text.match(/^.{8,80}?[。！？!?](?=.)/);
+  if(!m||text.length<40) return [text];
+  return [m[0],text.slice(m[0].length).trim()].filter(Boolean);
+};
+let aiGen=0;
+const fetchTts=async t=>{
+  const ctl=new AbortController(); const tm=setTimeout(()=>ctl.abort(),45000);
+  try{
+    const r=await fetch('tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t,voice:vcfg.ai}),signal:ctl.signal});
+    if(!r.ok) throw new Error('tts '+r.status);
+    return await actx.decodeAudioData(await r.arrayBuffer());
+  }finally{clearTimeout(tm)}
+};
+const playBuf=buf=>new Promise(ok=>{
+  if(aiSrc){try{aiSrc.onended=null;aiSrc.stop()}catch(e){}}
+  const src=actx.createBufferSource(); src.buffer=buf; aiSrc=src;
+  const an=actx.createAnalyser(); an.fftSize=256; an.connect(actx.destination); analyser=an;
+  let out=an;
+  if(vcfg.fx){ // 低音を少し削り、短い反響を重ねて機械っぽい響きにする
+    const hp=actx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=140;
+    const dry=actx.createGain(); dry.gain.value=0.85;
+    const dl=actx.createDelay(); dl.delayTime.value=0.012;
+    const fb=actx.createGain(); fb.gain.value=0.28;
+    const wet=actx.createGain(); wet.gain.value=0.35;
+    src.connect(hp); hp.connect(dry); dry.connect(out);
+    hp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); wet.connect(out);
+  } else src.connect(out);
+  aiDone=ok; src.onended=()=>{aiSrc=null;analyser=null;aiDone=null;ok()}; src.start();
+});
 const playAi=async text=>{
   unlockAudio(); if(!actx) throw new Error('no audio');
-  const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),45000);
-  let r; try{r=await fetch('tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:text.slice(0,600),voice:vcfg.ai}),signal:ctl.signal})}finally{clearTimeout(t)}
-  if(!r.ok) throw new Error('tts '+r.status);
-  const buf=await actx.decodeAudioData(await r.arrayBuffer());
-  return new Promise(ok=>{
-    stopAi(); const src=actx.createBufferSource(); src.buffer=buf; aiSrc=src;
-    const an=actx.createAnalyser(); an.fftSize=256; an.connect(actx.destination); analyser=an;
-    let out=an;
-    if(vcfg.fx){ // 低音を少し削り、短い反響を重ねて機械っぽい響きにする
-      const hp=actx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=140;
-      const dry=actx.createGain(); dry.gain.value=0.85;
-      const dl=actx.createDelay(); dl.delayTime.value=0.012;
-      const fb=actx.createGain(); fb.gain.value=0.28;
-      const wet=actx.createGain(); wet.gain.value=0.35;
-      src.connect(hp); hp.connect(dry); dry.connect(out);
-      hp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); wet.connect(out);
-    } else src.connect(out);
-    aiDone=ok; src.onended=()=>{aiSrc=null;analyser=null;aiDone=null;ok()}; src.start();
-  });
+  const gen=++aiGen, parts=splitTts(text);
+  const jobs=parts.map(fetchTts);            // 全部の音声づくりを同時に始める（最大 2 つ）
+  jobs.forEach(j=>j.catch(()=>{}));
+  for(let i=0;i<parts.length;i++){
+    let buf;
+    try{buf=await jobs[i]}catch(e){
+      if(i===0) throw e;                     // 最初から失敗：呼び出し側が iPhone の声で読む
+      if(gen===aiGen) await new Promise(ok=>iosSpeak(parts.slice(i).join(''),ok));
+      return;
+    }
+    if(gen!==aiGen) return;                  // 途中で止められた
+    await playBuf(buf);
+    if(gen!==aiGen) return;
+  }
 };
 $('vsel').addEventListener('change',()=>{vcfg.name=$('vsel').value;saveV()});
 $('vrate').addEventListener('input',()=>{vcfg.rate=+$('vrate').value;saveV();paintV()});

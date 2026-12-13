@@ -30,12 +30,9 @@ HOST = "127.0.0.1"
 PORT = int(os.environ.get("JARVIS_TTS_PORT", "8001"))
 MAX_CHARS = 600
 DEFAULT_VOICE = os.environ.get("JARVIS_TTS_VOICE", "Charon")
-# 声の雰囲気（実在の人物の声を真似るのではなく、落ち着いた執事風の AI の話し方を指定する）。
-# 長い日本語の指示はそのまま読み上げられることがあるため、
-# 「Say in a ... tone: 本文」の短い英語の形で指示する。空にすると本文だけを送る。
-STYLE = os.environ.get(
-    "JARVIS_TTS_STYLE", "Say in a calm, low, refined and polite tone, like a composed butler"
-)
+# 話し方の指示（任意）。指示の文まで読み上げられることがあるため、既定では付けずに本文だけを送る。
+# 付けたい場合は JARVIS_TTS_STYLE に短い英語で指定する（例: "Say in a calm, low tone"）。
+STYLE = os.environ.get("JARVIS_TTS_STYLE", "")
 VOICE_RE = re.compile(r"^[A-Za-z]{2,20}$")
 
 _model: str | None = os.environ.get("JARVIS_TTS_MODEL") or None

@@ -93,7 +93,7 @@ Telegram のほかに、ホーム画面に置ける専用の画面（`personal/u
 
 ### AI 音声（Gemini の音声生成）を使う
 
-「⚙」で「AI 音声」を選ぶと、Gemini の音声生成で、落ち着いた執事風の話し方で読み上げる。使う前に、サーバー側で読み上げサーバーを用意する（Cloud Shell で 1 行）。
+「⚙」で「AI 音声」を選ぶと、Gemini の音声生成で読み上げる。使う前に、サーバー側で読み上げサーバーを用意する（Cloud Shell で 1 行）。
 
 ```
 gcloud compute ssh jarvis --zone=us-central1-a -- -t "cd ~/OpenJarvis && git pull --ff-only && bash personal/setup-tts.sh"
@@ -101,7 +101,8 @@ gcloud compute ssh jarvis --zone=us-central1-a -- -t "cd ~/OpenJarvis && git pul
 
 - 最初に短い文を 1 回だけ音声にして、使えるか確認する。使えなければ止まり、画面は iPhone の声のまま使える。
 - 音声モデルは、API のモデル一覧から自動で選ぶ（`JARVIS_TTS_MODEL` で固定もできる）。
-- 話し方の指示は `JARVIS_TTS_STYLE` で変えられる。指示まで読み上げられてしまう場合は空にすると本文だけを送る。
+- 既定では本文だけを送る（話し方の指示を付けると、指示の文まで読み上げられることがあったため）。付けたい場合は `JARVIS_TTS_STYLE` に短い英語で指定する。
+- 長い返事は「最初の 1 文」と「残り」に分けて同時に音声にし、最初の 1 文が届きしだい読み上げを始める。
 - 読み上げサーバーは `127.0.0.1:8001` だけで待ち受け、`tailscale serve` の `/tts` 経由で自分の端末からだけ届く。
 - 料金：課金を設定していない API キーなら請求は発生しない（無料枠を超えるとエラーになり、iPhone の声に切り替わる）。無料枠では送った文章が Google の改善に使われる場合がある。
 
