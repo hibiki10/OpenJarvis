@@ -10,6 +10,8 @@ OpenJarvis を個人アシスタントとして使うための設定ファイル
 | `secrets.env.example` | 秘密情報ファイルのひな形（キー名のみ） |
 | `run.sh` | 秘密情報を読み込んで `uv run jarvis serve` を起動するスクリプト |
 | `create-vm.sh` | Cloud Shell から無料枠のサーバーを作り、セットアップまで行うスクリプト |
+| `setup-tailscale.sh` | サーバーを Tailscale につなぎ、スマホ用の画面を自分の端末だけに配信するスクリプト |
+| `ui/` | スマホ用の Jarvis 画面（ホーム画面に追加して使う。音声入力・読み上げ対応） |
 | `setup-server.sh` | クラウドのサーバーに一式をセットアップするスクリプト（スマホだけで始める場合） |
 | `.gitignore` | 秘密情報・個人データの除外設定 |
 
@@ -71,6 +73,22 @@ curl -fsSL https://raw.githubusercontent.com/hibiki10/OpenJarvis/main/personal/s
 | 人格設定を編集 | `nano ~/.openjarvis/SOUL.md` の後に再起動 |
 
 サーバーは再起動されても Jarvis が自動で立ち上がります。
+
+## スマホ用の画面で使う（Tailscale）
+
+Telegram のほかに、ホーム画面に置ける専用の画面（`personal/ui/`）から話しかけられます。
+画面は Tailscale（個人利用は無料）を通して、**同じ Tailscale アカウントの端末だけ**に配信され、インターネットには公開されません。
+
+1. iPhone に Tailscale アプリを入れ、アカウントを作ってログインする（Google アカウントで可）。接続をオンにする。
+2. Cloud Shell で次を実行する。
+   ```bash
+   gcloud compute ssh jarvis --zone=us-central1-a -- -t "cd ~/OpenJarvis && git pull --ff-only && bash personal/setup-tailscale.sh"
+   ```
+   途中で表示されるログイン用のアドレスと、HTTPS を有効にするアドレスをブラウザで開いて許可する。
+3. 最後に表示される `https://jarvis.○○○.ts.net/` を iPhone の Safari で開き、共有ボタン →「ホーム画面に追加」。
+4. 右上の「読み上げ」をオンにすると、返事を声で読み上げる。マイクボタンで話しかけられる（初回はマイクの許可が必要）。
+
+できないこと：「Hey Jarvis」のような常時待ち受けは、iPhone の制限でできない（画面を開いてマイクボタンを押す）。
 
 ## セットアップ手順（PC で動かす場合）
 
