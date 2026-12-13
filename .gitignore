@@ -88,8 +88,12 @@ docs/superpowers/
 .superpowers/
 
 # Claude Code project instructions (per-developer)
+# Shared, non-personal ones are tracked: root CLAUDE.md, .claude/settings.json, .claude/hooks/
 CLAUDE.md
-.claude/
+!/CLAUDE.md
+.claude/*
+!/.claude/settings.json
+!/.claude/hooks/
 
 # Tauri auto-generated schemas
 **/src-tauri/gen/schemas/
