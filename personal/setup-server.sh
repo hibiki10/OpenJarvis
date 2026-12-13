@@ -103,6 +103,8 @@ ask_secret() {
     # 入力内容は画面に表示しない
     read -rsp "$label を貼り付けて Enter: " value < /dev/tty
     echo
+    # 貼り付け時に紛れ込んだ空白や改行を取り除く（キーやトークンに空白は含まれない）
+    value="${value//[[:space:]]/}"
   done
   set_secret "$key" "$value"
   echo "$key を保存しました。"
@@ -110,25 +112,47 @@ ask_secret() {
 ask_secret GEMINI_API_KEY "Gemini の API キー"
 ask_secret TELEGRAM_BOT_TOKEN "Telegram ボットのトークン"
 
+# トークンが正しいか確認し、ボットのユーザー名を取得する（間違っていれば入れ直してもらう）
+bot_username() {
+  curl -sS "https://api.telegram.org/bot$(get_secret TELEGRAM_BOT_TOKEN)/getMe" 2>/dev/null | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = {}
+print(data.get("result", {}).get("username", "") if data.get("ok") else "")
+' || true
+}
+BOT_NAME="$(bot_username)"
+while [[ -z "$BOT_NAME" ]]; do
+  warn "Telegram ボットのトークンが正しくないようです。もう一度入力してください。"
+  set_secret TELEGRAM_BOT_TOKEN ""
+  ask_secret TELEGRAM_BOT_TOKEN "Telegram ボットのトークン"
+  BOT_NAME="$(bot_username)"
+done
+echo "ボット @${BOT_NAME} を確認しました。"
+
 # 許可するチャットIDの設定（空欄だと誰からのメッセージにも応答してしまう）
 current_ids="$(sed -nE 's/^allowed_chat_ids *= *"(.*)".*/\1/p' "$CONFIG_FILE" | head -n1)"
 if [[ -z "$current_ids" ]]; then
   # 実行中の Jarvis がメッセージを受け取ってしまわないよう、先に止める
   sudo systemctl stop "$SERVICE_NAME" 2>/dev/null || true
-  echo
-  echo "スマホの Telegram で、作ったボットに何かメッセージ（例: こんにちは）を送ってください。"
-  read -rp "送ったら Enter を押してください: " _ < /dev/tty
-  TOKEN="$(get_secret TELEGRAM_BOT_TOKEN)"
-  chat_id="$(curl -fsS "https://api.telegram.org/bot${TOKEN}/getUpdates" | python3 -c '
+  chat_id=""
+  while [[ -z "$chat_id" ]]; do
+    echo
+    echo "スマホの Telegram で @${BOT_NAME} を開き、「開始」を押してから何かメッセージ（例: こんにちは）を送ってください。"
+    echo "（ボットのページ: https://t.me/${BOT_NAME} ）"
+    read -rp "送ったら Enter を押してください: " _ < /dev/tty
+    chat_id="$(curl -sS "https://api.telegram.org/bot$(get_secret TELEGRAM_BOT_TOKEN)/getUpdates" | python3 -c '
 import json, sys
 data = json.load(sys.stdin)
 ids = [str(u["message"]["chat"]["id"]) for u in data.get("result", []) if "message" in u]
 print(ids[-1] if ids else "")
 ')" || chat_id=""
-  if [[ -z "$chat_id" ]]; then
-    warn "チャットIDを取得できませんでした。トークンが正しいか、ボットにメッセージを送ったか確認して、もう一度 bash setup.sh を実行してください。"
-    exit 1
-  fi
+    if [[ -z "$chat_id" ]]; then
+      warn "@${BOT_NAME} へのメッセージがまだ届いていません。送ったボットの名前が @${BOT_NAME} か確認して、もう一度送ってください。"
+    fi
+  done
   sed -i -E "s/^allowed_chat_ids *= *\"\"/allowed_chat_ids = \"${chat_id}\"/" "$CONFIG_FILE"
   echo "チャットID ${chat_id} からのメッセージだけに応答するよう設定しました。"
 else
