@@ -11,6 +11,7 @@ OpenJarvis を個人アシスタントとして使うための設定ファイル
 | `run.sh` | 秘密情報を読み込んで `uv run jarvis serve` を起動するスクリプト |
 | `create-vm.sh` | Cloud Shell から無料枠のサーバーを作り、セットアップまで行うスクリプト |
 | `setup-tailscale.sh` | サーバーを Tailscale につなぎ、スマホ用の画面を自分の端末だけに配信するスクリプト |
+| `reverb/` | 外部の相談相手（リバーブ）への非同期依頼（GitHub の非公開リポジトリ経由・v2）。送信キュー・常駐サービス・スマホ画面 |
 | `setup-tts.sh`・`tts/` | 画面の「AI 音声」用の読み上げサーバー（Gemini の音声生成） |
 | `briefing/` | 「おはよう」で天気とニュースを返す朝のブリーフィング（設定例 `briefing.example.toml`） |
 | `ui/` | スマホ用の Jarvis 画面（ホログラム風 HUD。ホーム画面に追加して使う。音声入力・読み上げ対応） |
@@ -110,6 +111,45 @@ gcloud compute ssh jarvis --zone=us-central1-a -- -t "cd ~/OpenJarvis && git pul
 - 料金：課金を設定していない API キーなら請求は発生しない（無料枠を超えるとエラーになり、iPhone の声に切り替わる）。無料枠では送った文章が Google の改善に使われる場合がある。
 
 できないこと：「Hey Jarvis」のような常時待ち受けは、iPhone の制限でできない（画面を開いてマイクボタンを押す）。
+
+## リバーブへの非同期依頼（v2）
+
+外部の相談相手（リバーブ）に、GitHub の**非公開の通信専用リポジトリ**を郵便受けにして依頼を送り、回答を受け取る。即時応答（チャット・Telegram）とは別の常駐サービスで、既存の Jarvis には手を入れない。
+
+- 依頼：ドラフト PR（タイトル `JARVIS-REVERB-v2 <request_id>`、本文は JSON 1 個）。回答：その PR へのコメント（JSON 1 件）。
+- 送信キュー：SQLite（`~/.openjarvis/reverb.db`、request_id は UNIQUE）。送信担当は 1 つだけで、古い順・未解決は 1 件まで・PR 作成は 31 分以上の間隔。
+- 結果が分からない送信は、同じブランチの PR を探して照合する（PR を増やさない。照合できるまで後続も止める）。
+- 回答は投稿者の数値 ID・request_id・nonce・status・answer の型をすべて照合した 1 件だけを採用。一致が複数なら異常として停止。5 分で「保留」表示（自動再送はしない）、24 時間でタイムアウトとして停止。
+- 回答は表示と読み上げだけ。承認が必要な操作（予定・記憶・送信・購入・削除・変更）は何も実行しない。
+- 送らないもの：個人情報・秘密・未公開の情報・URL・コード。画面とサーバーの両方で、URL・メール・電話番号・鍵らしき文字列などを含む依頼を受け付けない。
+- 送信モード（`BRIDGE_SEND_MODE`）：`off`（既定。何も送らない）／`accept`（受け入れ試験の依頼だけ）／`on`（本番）。
+
+### 設定（VM の `~/.config/openjarvis/bridge.env`、本人だけ読める）
+
+| キー | 内容 |
+| --- | --- |
+| `BRIDGE_GITHUB_TOKEN` | fine-grained トークン。対象は通信専用リポジトリ 1 つだけ、権限は Contents と Pull requests の読み書き（Metadata は自動） |
+| `BRIDGE_REPO` | 通信専用リポジトリ（owner/name） |
+| `BRIDGE_ANSWER_AUTHOR_ID` | 回答を投稿するアカウントの数値 ID |
+| `BRIDGE_SEND_MODE` | `off` / `accept` / `on` |
+
+### 入れ方（既存の `~/OpenJarvis` とは別の場所に置く）
+
+```
+git clone -q --depth 1 --filter=blob:none --sparse https://github.com/<このフォーク> ~/jarvis-reverb
+git -C ~/jarvis-reverb sparse-checkout set personal/reverb
+BRIDGE_REPO_IN=<owner/name> BRIDGE_AUTHOR_IN=<数値ID> bash ~/jarvis-reverb/personal/reverb/setup-reverb.sh
+```
+
+スマホでは `https://<VM の ts.net アドレス>/reverb/` を開く（ホーム画面に追加できる）。状況の確認は VM で `python3 ~/jarvis-reverb/personal/reverb/reverb.py status`（`bridge.env` を読み込んで実行）。
+
+### テスト
+
+```
+python3 -m unittest personal/reverb/test_reverb.py -v
+```
+
+仮の GitHub（`fake_github.py`）だけを使い、本物には送らない。
 
 ## 朝のブリーフィング（「おはよう」）
 
