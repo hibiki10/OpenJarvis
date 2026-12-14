@@ -131,7 +131,7 @@ dialog label.chk input{width:20px;height:20px;accent-color:var(--sig)}
       <div class="ro tl"><span>SYS TIME</span><b id="clk">--:--:--</b><span id="dte">----.--.--</span></div>
       <div class="ro tr"><span><span class="k">LINK</span> <em class="lk" id="lnk">----</em></span><br><span><span class="k">MODEL</span> <em id="mdl">----</em></span><br><span><span class="k">VOICE</span> <em id="vst">----</em></span></div>
       <div class="ro bl"><span><span class="k">SESSION</span> <em id="ses">00:00</em></span><br><span><span class="k">EXCHG</span> <em id="cnt">0</em></span></div>
-      <div class="ro br"><span><span class="k">RESP</span> <em id="rsp">--</em></span><div id="lat"></div></div>
+      <div class="ro br"><span><span class="k">1ST</span> <em id="rsp">--</em></span><br><span><span class="k">END</span> <em id="rend">--</em></span><br><span><span class="k">VOX</span> <em id="rvox">--</em></span><div id="lat"></div></div>
       <div class="state" id="state">STANDBY — 待機中</div>
       <span id="stat" hidden></span><span id="dot" hidden></span>
     </div>
@@ -201,9 +201,12 @@ const clock=()=>{const d=new Date();
   $('dte').textContent=d.getFullYear()+'.'+pad(d.getMonth()+1)+'.'+pad(d.getDate())+' '+W[d.getDay()];
   const s=Math.floor((Date.now()-t0)/1000); $('ses').textContent=pad(Math.floor(s/60))+':'+pad(s%60)};
 clock(); setInterval(clock,1000);
-const pushLatency=ms=>{exchanges++;$('cnt').textContent=exchanges;lats.push(ms);if(lats.length>12)lats.shift();
-  $('rsp').textContent=(ms/1000).toFixed(1)+'s';const mx=Math.max(3000,...lats);
+/* 応答時間：1ST＝最初の文字が届くまで、END＝返事が全部届くまで、VOX＝声が出始めるまで */
+const fmt=ms=>ms==null?'--':(ms/1000).toFixed(1)+'s';
+const pushLatency=(first,total)=>{exchanges++;$('cnt').textContent=exchanges;lats.push(first);if(lats.length>12)lats.shift();
+  $('rsp').textContent=fmt(first);$('rend').textContent=fmt(total);const mx=Math.max(3000,...lats);
   $('lat').innerHTML=lats.map(v=>'<i style="height:'+Math.max(3,Math.round(v/mx*22))+'px"></i>').join('')};
+const markVoice=ms=>{$('rvox').textContent=fmt(ms)};
 
 /* 接続先：同じサーバー上の Jarvis API（Tailscale 経由）。つながらないときはデモ表示 */
 let model='', live=false;
@@ -230,22 +233,42 @@ const connect=async()=>{
   }
 };
 
-const askServer=async t=>{
+/* 返事を少しずつ受け取る（stream）。届いた分から onText に渡す。全文を返す */
+const askServer=async(t,onText)=>{
   history.push({role:'user',content:t});
   const ctl=new AbortController(); const timer=setTimeout(()=>ctl.abort(),90000);
+  let text='';
   try{
     const r=await fetch('v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({model,messages:history.slice(-12)}),signal:ctl.signal});
+      body:JSON.stringify({model,messages:history.slice(-12),stream:true}),signal:ctl.signal});
     if(!r.ok) throw new Error('HTTP '+r.status);
-    const j=await r.json();
-    const text=(j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)||'（返事が空でした）';
+    if(!/event-stream/.test(r.headers.get('content-type')||'')||!r.body){ // 一括で返ってきた場合
+      const j=await r.json();
+      text=(j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)||'';
+      if(text) onText(text);
+    }else{
+      const rd=r.body.getReader(), dec=new TextDecoder(); let buf='';
+      for(;;){
+        const {value,done}=await rd.read(); if(done) break;
+        buf+=dec.decode(value,{stream:true});
+        let i;
+        while((i=buf.indexOf('\n'))>=0){
+          const line=buf.slice(0,i).trim(); buf=buf.slice(i+1);
+          if(!line.startsWith('data:')) continue;
+          const d=line.slice(5).trim(); if(d==='[DONE]') continue;
+          try{const j=JSON.parse(d);const c=j.choices&&j.choices[0]&&j.choices[0].delta&&j.choices[0].delta.content;if(c){text+=c;onText(c)}}catch(e){}
+        }
+      }
+    }
+    if(!text){text='（返事が空でした）';onText(text)}
     history.push({role:'assistant',content:text});
     document.body.classList.remove('err'); $('lnk').textContent='ONLINE';
     return text;
   }catch(e){
     history.pop();
     document.body.classList.add('err'); $('lnk').textContent='ERROR';
-    return 'すみません、サーバーとの通信でエラーが起きました（'+(e.name==='AbortError'?'時間切れ':e.message)+'）。少し待ってからもう一度どうぞ。';
+    const msg='すみません、サーバーとの通信でエラーが起きました（'+(e.name==='AbortError'?'時間切れ':e.message)+'）。少し待ってからもう一度どうぞ。';
+    onText((text?'\n':'')+msg); return text+msg;
   }finally{clearTimeout(timer)}
 };
 
@@ -445,16 +468,62 @@ const iosSpeak=(text,done)=>{
   }catch(e){done()}
 };
 
+/* 届いた文字をそのまま表示する吹き出し */
+const addLive=()=>{
+  const el=document.createElement('div');el.className='msg';
+  el.innerHTML='<small>JARVIS // '+now()+'</small><span class="cur"></span>';
+  const body=el.lastChild; $('log').appendChild(el); $('log').scrollTop=1e9;
+  return {append:t=>{body.textContent+=t;$('log').scrollTop=1e9},finish:()=>body.classList.remove('cur')};
+};
+/* 読み上げの順番待ち。文の区切りが届いたら、そこまでを先に声にする */
+const speechText=t=>t.replace(/[*#`>_~|]/g,'').replace(/https?:\/\/\S+/g,'').replace(/\s+/g,' ').trim();
+const makeSpeaker=t0=>{
+  const gen=aiGen; let buf='', ended=false, segs=0, useAi=voiceOn&&vcfg.engine==='ai', firstVoice=false;
+  let resolveDone; const done=new Promise(ok=>resolveDone=ok);
+  let chain=Promise.resolve();                 // 再生の順番
+  const voiced=()=>{if(!firstVoice){firstVoice=true;markVoice(performance.now()-t0)}};
+  const iosSeg=seg=>new Promise(ok=>{
+    if(!('speechSynthesis' in window)) return ok();
+    try{const u=utter(seg);u.onstart=voiced;u.onend=ok;u.onerror=ok;speechSynthesis.speak(u)}catch(e){ok()}});
+  const enqueue=seg=>{
+    seg=speechText(seg); if(!seg||!voiceOn) return; segs++;
+    if(useAi){
+      const job=fetchTts(seg); job.catch(()=>{});       // 声づくりはすぐ始める（再生は順番どおり）
+      chain=chain.then(async()=>{
+        if(gen!==aiGen) return;
+        let buf2; try{buf2=await job}catch(e){useAi=false;$('note').textContent='AI 音声を使えなかったため、iPhone の声で読み上げます（'+e.message+'）';return iosSeg(seg)}
+        if(gen!==aiGen) return; voiced(); await playBuf(buf2);
+      });
+    }else chain=chain.then(()=>gen===aiGen&&iosSeg(seg));
+  };
+  const cut=force=>{
+    for(;;){
+      const re=segs===0?/^[\s\S]{4,}?[。！？!?\n]/:/^[\s\S]{50,}?[。！？!?\n]/;  // 1 文目は短く、その後はまとめる
+      const m=(!force&&segs>=4)?null:buf.match(re); if(!m) break;
+      enqueue(m[0]); buf=buf.slice(m[0].length);
+    }
+    if(force&&buf.trim()){enqueue(buf);buf=''}
+  };
+  return {
+    feed:t=>{buf+=t;if(useAi||voiceOn)cut(false)},
+    end:()=>{ended=true;cut(true);chain.then(()=>resolveDone())},
+    done
+  };
+};
+
 let busy=false;
 const ask=async t=>{
-  t=t.trim(); if(!t||busy) return; busy=true;
-  add('me',t); set('think'); const t0=performance.now();
-  const r= live ? await askServer(t) : await new Promise(ok=>setTimeout(()=>ok(demoReply(t)),900));
-  pushLatency(performance.now()-t0);
-  add('jv',r); set('speak');
-  let finished=false;
-  const done=()=>{if(finished)return;finished=true;set('idle');busy=false;if(convo)setTimeout(()=>{if(convo&&!busy&&!rec)listen()},350)};
-  if(voiceOn) speak(r,done); else setTimeout(done,Math.min(3000,800+r.length*30));
+  t=t.trim(); if(!t||busy) return; busy=true; unlockAudio();
+  add('me',t); set('think'); const t0=performance.now(); $('rvox').textContent='--';
+  if(voiceOn&&vcfg.engine!=='ai'){try{speechSynthesis.cancel()}catch(e){}}
+  const bubble=addLive(), sp=makeSpeaker(t0); let first=null;
+  const onText=c=>{if(first===null){first=performance.now()-t0;set('speak')}bubble.append(c);sp.feed(c)};
+  if(live) await askServer(t,onText);
+  else{await new Promise(ok=>setTimeout(ok,600));onText(demoReply(t))}
+  bubble.finish(); pushLatency(first,performance.now()-t0); sp.end();
+  await Promise.race([sp.done,new Promise(ok=>setTimeout(ok,voiceOn?120000:600))]);
+  set('idle');busy=false;
+  if(convo)setTimeout(()=>{if(convo&&!busy&&!rec)listen()},350);
 };
 
 const chips=['今日やることを整理して','覚えていることを教えて','明日の朝のおすすめは？'];

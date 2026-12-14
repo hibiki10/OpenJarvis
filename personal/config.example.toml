@@ -27,6 +27,10 @@ timezone = "Asia/Tokyo"
 
 [server]
 host = "127.0.0.1"
+# 画面（API）からの会話に使うエージェント。既定の "orchestrator" は道具を使うために
+# モデルを何度も呼ぶので遅い。"simple" は 1 回の呼び出しで、返事を少しずつ流して返す
+# （人格設定と記憶は同じように使われる）。
+agent = "simple"
 
 [analytics]
 enabled = false
