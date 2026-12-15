@@ -74,6 +74,25 @@ body.err .ro em.lk{color:var(--red)}
 .msg small{display:block;font:11px var(--mono);color:var(--sig);letter-spacing:.12em;margin-bottom:2px}
 .msg.me{align-self:flex-end;border-left:0;border-right:2px solid var(--dim);background:rgba(20,52,62,.55)}
 .msg.me small{color:var(--dim);text-align:right}
+/* Markdown の表示：記号は出さず、太字・箇条書き・コードとして見せる */
+.msg .ln{display:block}
+.msg .gap{display:block;height:.45em}
+.msg .h{display:block;color:var(--sig);font-weight:600;margin-top:2px}
+.msg .li{display:block;padding-left:1.1em;text-indent:-1.1em}
+.msg b{color:#fff;font-weight:600}
+.msg code{font:13px var(--mono);background:rgba(95,216,255,.12);padding:0 4px}
+.msg hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+.msg .cur>.ln:last-child{display:inline}
+/* リバーブからの回答・提案 */
+.msg.rv{border-left-color:#7dffb0;background:linear-gradient(135deg,rgba(12,64,52,.55),rgba(4,24,24,.75))}
+.msg.rv small{color:#7dffb0}
+.msg.rv .rq{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
+.msg.rv.warn{border-left-color:var(--amber)}.msg.rv.warn small{color:var(--amber)}
+.msg .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.msg .acts button{min-height:34px;padding:0 12px;border:1px solid var(--line);background:transparent;color:var(--ink);font:13px "Noto Sans JP",sans-serif}
+.msg .acts button.pri{background:var(--sig);color:var(--bg);border-color:var(--sig)}
+.msg .fine{font-size:11px;color:var(--dim);margin-top:6px}
+.ro a{color:inherit;text-decoration:none;pointer-events:auto}
 .msg .cur::after{content:"▌";color:var(--sig);animation:blink .8s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
 footer{padding-top:4px}
@@ -130,7 +149,7 @@ dialog label.chk input{width:20px;height:20px;accent-color:var(--sig)}
       <canvas id="hud" aria-hidden="true"></canvas>
       <div class="ro tl"><span>SYS TIME</span><b id="clk">--:--:--</b><span id="dte">----.--.--</span></div>
       <div class="ro tr"><span><span class="k">LINK</span> <em class="lk" id="lnk">----</em></span><br><span><span class="k">MODEL</span> <em id="mdl">----</em></span><br><span><span class="k">VOICE</span> <em id="vst">----</em></span></div>
-      <div class="ro bl"><span><span class="k">SESSION</span> <em id="ses">00:00</em></span><br><span><span class="k">EXCHG</span> <em id="cnt">0</em></span></div>
+      <div class="ro bl"><span><span class="k">SESSION</span> <em id="ses">00:00</em></span><br><span><span class="k">EXCHG</span> <em id="cnt">0</em></span><br><a href="reverb/" aria-label="リバーブの依頼状況を開く"><span class="k">REVERB</span> <em id="rvb">--</em></a></div>
       <div class="ro br"><span><span class="k">1ST</span> <em id="rsp">--</em></span><br><span><span class="k">END</span> <em id="rend">--</em></span><br><span><span class="k">VOX</span> <em id="rvox">--</em></span><div id="lat"></div></div>
       <div class="state" id="state">STANDBY — 待機中</div>
       <span id="stat" hidden></span><span id="dot" hidden></span>
@@ -169,6 +188,8 @@ dialog label.chk input{width:20px;height:20px;accent-color:var(--sig)}
   </div>
   <label class="chk"><input id="vcont" type="checkbox"> 続けて会話する（返事のあと自動で聞き取りを再開）</label>
   <p>マイクを 1 回押すと会話が続きます。終えるときは、もう一度マイクを押すか「終わり」と話してください。しばらく何も話さないと自動で終わります。</p>
+  <label class="chk"><input id="rvsug" type="checkbox"> リバーブの利用を提案する</label>
+  <p>じっくり調べる価値がありそうな質問のとき、リバーブ（ChatGPT）にも頼むか提案します。送るのはボタンを押したときだけです。「リバーブに聞いて、〜」と話すと、すぐ依頼します。</p>
   <div class="row"><button id="vtest" type="button">試しに聞く</button><button id="vclose" type="button" class="pri">閉じる</button></div>
 </dialog>
 <script>
@@ -180,17 +201,28 @@ const set=s=>{document.body.dataset.s=s;$('state').textContent=labels[s]};
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
 const now=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
+/* Markdown を安全に表示する（先にすべてエスケープしてから、決まった記号だけを装飾に変える） */
+const inl=s=>s.replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*\n]+?)\*\*/g,'<b>$1</b>').replace(/__([^_\n]+?)__/g,'<b>$1</b>')
+  .replace(/(^|[^*\w])\*(?!\s)([^*\n]+?)\*(?![*\w])/g,'$1<i>$2</i>');
+const md=src=>esc(src).split('\n').map(l=>{let m;l=l.replace(/\s+$/,'');
+  if(!l.trim()) return '<span class="gap"></span>';
+  if((m=l.match(/^\s*#{1,6}\s+(.*)$/))) return '<span class="h">'+inl(m[1])+'</span>';
+  if((m=l.match(/^\s*[-*+・]\s+(.*)$/))) return '<span class="li">・'+inl(m[1])+'</span>';
+  if((m=l.match(/^\s*(\d+)[.)]\s+(.*)$/))) return '<span class="li">'+m[1]+'. '+inl(m[2])+'</span>';
+  if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) return '<hr>';
+  return '<span class="ln">'+inl(l)+'</span>'}).join('');
 /* 会話ログ。Jarvis の返事は 1 文字ずつ表示する */
 const add=(who,text)=>{
   const el=document.createElement('div');el.className='msg'+(who==='me'?' me':'');
   el.innerHTML='<small>'+(who==='me'?'YOU':'JARVIS')+' // '+now()+'</small><span></span>';
   const body=el.lastChild; $('log').appendChild(el);
-  if(who==='me'||reduce){body.textContent=text;$('log').scrollTop=1e9;return}
+  if(who==='me'){body.textContent=text;$('log').scrollTop=1e9;return el}
+  if(reduce){body.innerHTML=md(text);$('log').scrollTop=1e9;return el}
   const chars=[...text]; const step=Math.max(1,Math.ceil(chars.length/80)); let i=0;
   body.classList.add('cur');
-  const tick=()=>{i=Math.min(chars.length,i+step);body.textContent=chars.slice(0,i).join('');$('log').scrollTop=1e9;
+  const tick=()=>{i=Math.min(chars.length,i+step);body.innerHTML=md(chars.slice(0,i).join(''));$('log').scrollTop=1e9;
     if(i<chars.length) setTimeout(tick,18); else body.classList.remove('cur')};
-  tick();
+  tick(); return el;
 };
 
 /* 計器：時刻・セッション時間・やり取りの回数・応答時間 */
@@ -376,11 +408,12 @@ $('vclose').addEventListener('click',()=>$('dlg').close());
 /* AI 音声（サーバーの /tts が Gemini で音声を作る） */
 const AI_VOICES=[['Charon','知的・落ち着き'],['Orus','力強い'],['Iapetus','はっきり'],['Algieba','なめらか'],['Rasalgethi','知的'],['Sadaltager','博識'],['Alnilam','きっぱり'],['Schedar','穏やか']];
 $('aisel').innerHTML=AI_VOICES.map(([n,d])=>'<option value="'+n+'">'+n+'（'+d+'）</option>').join('');
-const paintEng=()=>{$('vcont').checked=vcfg.cont!==false;$('veng').value=vcfg.engine;$('iosBox').hidden=vcfg.engine!=='ios';$('aiBox').hidden=vcfg.engine!=='ai';$('aisel').value=vcfg.ai;$('aifx').checked=!!vcfg.fx};
+const paintEng=()=>{$('vcont').checked=vcfg.cont!==false;$('rvsug').checked=vcfg.rvSuggest!==false;$('veng').value=vcfg.engine;$('iosBox').hidden=vcfg.engine!=='ios';$('aiBox').hidden=vcfg.engine!=='ai';$('aisel').value=vcfg.ai;$('aifx').checked=!!vcfg.fx};
 $('veng').addEventListener('change',()=>{vcfg.engine=$('veng').value;saveV();paintEng();paintVoiceStat()});
 $('aisel').addEventListener('change',()=>{vcfg.ai=$('aisel').value;saveV();paintVoiceStat()});
 $('aifx').addEventListener('change',()=>{vcfg.fx=$('aifx').checked;saveV()});
 $('vcont').addEventListener('change',()=>{vcfg.cont=$('vcont').checked;saveV()});
+$('rvsug').addEventListener('change',()=>{vcfg.rvSuggest=$('rvsug').checked;saveV()});
 let actx=null;
 const unlockAudio=()=>{try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;if(!actx)actx=new C();if(actx.state==='suspended')actx.resume()}catch(e){}};
 ['click','touchend','submit'].forEach(ev=>document.addEventListener(ev,unlockAudio,{capture:true}));
@@ -473,10 +506,11 @@ const addLive=()=>{
   const el=document.createElement('div');el.className='msg';
   el.innerHTML='<small>JARVIS // '+now()+'</small><span class="cur"></span>';
   const body=el.lastChild; $('log').appendChild(el); $('log').scrollTop=1e9;
-  return {append:t=>{body.textContent+=t;$('log').scrollTop=1e9},finish:()=>body.classList.remove('cur')};
+  let raw='';
+  return {append:t=>{raw+=t;body.innerHTML=md(raw);$('log').scrollTop=1e9},finish:()=>body.classList.remove('cur')};
 };
 /* 読み上げの順番待ち。文の区切りが届いたら、そこまでを先に声にする */
-const speechText=t=>t.replace(/[*#`>_~|]/g,'').replace(/https?:\/\/\S+/g,'').replace(/\s+/g,' ').trim();
+const speechText=t=>t.replace(/^\s*[-*+・]\s+/gm,'').replace(/[*#`>_~|]/g,'').replace(/https?:\/\/\S+/g,'').replace(/\s+/g,' ').trim();
 const makeSpeaker=t0=>{
   const gen=aiGen; let buf='', ended=false, segs=0, useAi=voiceOn&&vcfg.engine==='ai', firstVoice=false;
   let resolveDone; const done=new Promise(ok=>resolveDone=ok);
@@ -512,8 +546,21 @@ const makeSpeaker=t0=>{
 };
 
 let busy=false;
+/* 返事が終わったあと：待っているリバーブの回答を知らせてから、会話モードなら聞き取りに戻る */
+const endTurn=async()=>{set('idle');busy=false;await rvDrain();
+  if(convo)setTimeout(()=>{if(convo&&!busy&&!rec)listen()},350)};
+/* サーバーに聞かずに、その場で返事をする（リバーブへの依頼の受付など） */
+const localReply=async msg=>{add('jv',msg);set('speak');
+  await Promise.race([new Promise(ok=>speak(speechText(msg),ok)),new Promise(ok=>setTimeout(ok,voiceOn?60000:400))])};
 const ask=async t=>{
   t=t.trim(); if(!t||busy) return; busy=true; unlockAudio();
+  const ex=rvExplicit(t);
+  if(ex){                                   // 「リバーブに聞いて、〜」：Gemini には送らず、リバーブのキューに入れる
+    add('me',t); set('think');
+    const msg=!ex.q?'リバーブに聞きたい内容も続けて言ってください。例：「リバーブに聞いて、集中しやすい作業環境の作り方を3つ」':
+      !rvOk?'リバーブ連携のサーバーにつながらないため、今は送れません。':await rvSend(ex.op,ex.q);
+    await localReply(msg); return endTurn();
+  }
   add('me',t); set('think'); const t0=performance.now(); $('rvox').textContent='--';
   if(voiceOn&&vcfg.engine!=='ai'){try{speechSynthesis.cancel()}catch(e){}}
   const bubble=addLive(), sp=makeSpeaker(t0); let first=null;
@@ -522,9 +569,129 @@ const ask=async t=>{
   else{await new Promise(ok=>setTimeout(ok,600));onText(demoReply(t))}
   bubble.finish(); pushLatency(first,performance.now()-t0); sp.end();
   await Promise.race([sp.done,new Promise(ok=>setTimeout(ok,voiceOn?120000:600))]);
-  set('idle');busy=false;
-  if(convo)setTimeout(()=>{if(convo&&!busy&&!rec)listen()},350);
+  if(live&&rvShouldSuggest(t)) rvSuggest(t);
+  await endTurn();
 };
+
+/* ===== リバーブ連携：メイン会話から依頼し、回答をこの会話に表示する =====
+   通信は既存のリバーブ常駐プログラム（/reverb、SQLite キュー、31 分間隔）がすべて担当する。
+   送るのは質問の文章だけ（会話の履歴・予定・記憶は送らない）。 */
+const RV='reverb/api/requests';
+const RV_OPN={consult:'相談',analyze:'分析',research:'調査'};
+const RV_END=['ok','approval_required','rejected','error','timeout','anomaly'];
+let rvData=null, rvOk=false, rvFirst=true, rvDraining=false; const rvInbox=[];
+const rvSeen=new Set((()=>{try{return JSON.parse(localStorage.getItem('jv-rv-seen')||'[]')}catch(e){return[]}})());
+const rvMark=id=>{rvSeen.add(id);try{localStorage.setItem('jv-rv-seen',JSON.stringify([...rvSeen].slice(-300)))}catch(e){}};
+const hm=t=>{const d=new Date(t*1000);return pad(d.getHours())+':'+pad(d.getMinutes())};
+const minsTo=t=>Math.max(0,Math.ceil((t-Date.now()/1000)/60));
+/* GitHub に残るため送らないもの（最終判断はサーバー側でも同じように行う） */
+const RV_BAD=[[/https?:\/\/|www\./i,'URL'],[/[\w.+-]+@[\w-]+\.[\w.]+/,'メールアドレス'],[/0\d{1,4}-\d{1,4}-\d{3,4}|0[789]0\d{8}/,'電話番号'],
+  [/〒|\b\d{3}-\d{4}\b/,'郵便番号'],[/\d{8,}/,'長い数字'],[/github_pat_|gh[pousr]_|AIza|AQ\.|sk-|xox|BEGIN |Bearer /i,'鍵やトークンのような文字列'],
+  [/(パスワード|暗証番号|password)\s*[:：=は]/i,'パスワード']];
+const RV_PRIVATE=/(私|わたし|僕|ぼく|俺|自分)の(予定|スケジュール|記憶|メモ|連絡先|住所|電話|メール|口座|カード)|覚えていること|記憶して|予約して|購入して|買って(きて|おいて|ください)|送信して|削除して|消して|登録して/;
+const rvCheck=q=>{
+  for(const [re,w] of RV_BAD) if(re.test(q)) return w+'が含まれているため、リバーブには送りませんでした（依頼は GitHub に残るため）。取り除いてからもう一度どうぞ。';
+  if(RV_PRIVATE.test(q)) return '予定・記憶・連絡先など個人のデータを使う依頼や、何かを実行する依頼は、リバーブには送れません。';
+  if([...q].length>1000) return 'リバーブへの依頼は 1000 文字までです。';
+  return '';
+};
+/* 明示的な依頼：「リバーブに聞いて、〜」「〜をリバーブで調べて」 */
+const RV_VERB='(聞いて(?:みて)?|きいて|相談して|調べて|しらべて|調査して|分析して|頼んで|質問して)';
+const RV_NAME='(?:リバーブ|りばーぶ|reverb)';
+const RV_TAIL='(?:ください|くれる?|ほしい|みて|もらえる?|おいて)?';
+const RV_RE1=new RegExp('^'+RV_NAME+'\\s*(?:に|で|へ)?\\s*'+RV_VERB+RV_TAIL+'[、。,，:：!！?？\\s]*([\\s\\S]*)$','i');
+const RV_RE2=new RegExp('^([\\s\\S]+?)[、。,，\\s]*(?:を|って|と|について)?\\s*'+RV_NAME+'\\s*(?:に|で|へ)\\s*'+RV_VERB+RV_TAIL+'[。！!?？\\s]*$','i');
+const rvOp=v=>/調|しらべ/.test(v)?'research':/分析/.test(v)?'analyze':'consult';
+const rvExplicit=t=>{let r=null,m=t.match(RV_RE1);
+  if(m){if(/^(み|た|て|ほし|もら|おい|ない|る)/.test(m[2]))return null;r={op:rvOp(m[1]),q:m[2].trim()}}  // 「聞いてみたい…」などは依頼ではない
+  else if((m=t.match(RV_RE2)))r={op:rvOp(m[2]),q:m[1].trim()};
+  if(r&&[...r.q].length<6)r.q='';           // 「それ」「これ」だけでは何を聞くか分からないので、内容を聞き返す
+  return r};
+/* 自動判断：比較・調査・根拠などが必要な長めの質問だけ。日常会話は対象外。送るのは本人がボタンを押したときだけ */
+const RV_STRONG=/比較|調査|調べて|リサーチ|根拠|出典|分析|メリット|デメリット|長所|短所|検討|戦略|計画を立て|選び方|どれがいい|どちらがいい|違いを|詳しく|徹底|網羅|プランを/g;
+const RV_CASUAL=/^(おはよう|こんにちは|こんばんは|ありがとう|おやすみ|はい|いいえ|了解|うん)|天気|何時|何曜|ニュース|覚えて/;
+const rvShouldSuggest=t=>{
+  if(vcfg.rvSuggest===false||!rvOk||!rvData||rvData.mode!=='on') return false;
+  const n=[...t].length; if(n<25||RV_CASUAL.test(t)||rvCheck(t)) return false;
+  const hits=(t.match(RV_STRONG)||[]).length;
+  return hits>=2||(hits>=1&&n>=40);
+};
+const rvGuessOp=q=>/調|リサーチ|出典|根拠/.test(q)?'research':/分析|比較|メリット|デメリット|長所|短所|違い/.test(q)?'analyze':'consult';
+const rvSuggest=q=>{
+  const op=rvGuessOp(q), el=document.createElement('div'); el.className='msg';
+  el.innerHTML='<small>JARVIS // 提案</small><span>この質問は、リバーブ（ChatGPT）に時間をかけて'+RV_OPN[op]+'してもらう価値がありそうです。頼みますか？</span>'+
+    '<div class="acts"><button type="button" class="pri">リバーブに'+RV_OPN[op]+'する</button><button type="button">今回は不要</button></div>'+
+    '<div class="fine">送るのは質問の文章だけです（会話の履歴・予定・記憶は送りません）。依頼は GitHub に残ります。</div>';
+  $('log').appendChild(el); $('log').scrollTop=1e9;
+  el.querySelector('.acts').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+    el.querySelectorAll('button').forEach(x=>x.disabled=true);
+    if(!b.classList.contains('pri')){el.remove();return}
+    const msg=await rvSend(op,q); el.querySelector('.acts').remove(); el.querySelector('.fine').textContent=msg;
+    if(voiceOn&&!busy&&!rec){busy=true;set('speak');await new Promise(ok=>speak(speechText(msg),ok));set('idle');busy=false}});
+};
+const rvWait=(r,op)=>{
+  const head='リバーブに「'+RV_OPN[op]+'」として受け付けました。';
+  if(!rvData||rvData.mode!=='on') return head+'ただ、リバーブへの送信は今止めているため、再開するまで送られません。';
+  if(!r||r.state!=='queued'||!r.eta) return head+'回答が届いたら、この会話でお知らせします。';
+  const m=minsTo(r.eta);
+  return head+(m<=1?'まもなく送信します。':'GitHub の送信間隔（31 分に 1 件）のため、送信は '+hm(r.eta)+' ごろ（あと約 '+m+' 分）です。')+
+    (r.after_answer?'前の依頼の回答が届いてから送ります。':'')+'回答が届いたら、この会話でお知らせします。その間も、普段どおり話しかけてください。';
+};
+const rvSend=async(op,q)=>{
+  const bad=rvCheck(q); if(bad) return bad;
+  const id=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(16)+'-'+Math.random().toString(16).slice(2,12));
+  try{
+    const r=await fetch(RV,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation:op,question:q,source:'chat',client_key:'chat-'+id})});
+    const j=await r.json(); if(!r.ok) throw new Error(j.error||('HTTP '+r.status));
+    rvMark('sent-'+j.request_id); await rvLoad();
+    return rvWait(rvData&&rvData.requests.find(x=>x.request_id===j.request_id),op);
+  }catch(e){return 'リバーブに送れませんでした：'+e.message}
+};
+/* 回答をこの会話に表示する。届いた順に、手が空いたら音と声で知らせる */
+const RV_ST={approval_required:'本人の承認が必要',rejected:'受け付けられませんでした',error:'リバーブ側でエラー',timeout:'期限切れ（回答なし）',anomaly:'異常のため停止'};
+const rvShow=(r,notify)=>{
+  const ok=r.state==='ok', op=RV_OPN[r.operation]||r.operation;
+  const body=r.state==='timeout'?'24 時間待ちましたが、回答が届きませんでした。':r.state==='anomaly'?'回答の形が仕様と違ったため、安全のため送信を止めました。リバーブ画面で確認してください。':String(r.answer||'');
+  const el=document.createElement('div'); el.className='msg rv'+(ok?'':' warn');
+  el.innerHTML='<small>REVERB // '+(r.done_at?hm(r.done_at):now())+' · '+esc(op)+(ok?'':' · '+esc(RV_ST[r.state]||r.state))+'</small>'+
+    '<span class="rq">Q. '+esc(r.question||'')+'</span><span>'+md(body)+'</span>'+
+    '<div class="acts"><button type="button">▶ 読み上げ</button></div>';
+  const say='リバーブから、'+op+'の回答です。'+(ok?'':(RV_ST[r.state]||'')+'。')+speechText(body);
+  el.querySelector('.acts button').addEventListener('click',()=>{if(busy)return;rvInbox.unshift(say);const was=voiceOn;voiceOn=true;rvDrain().finally(()=>{voiceOn=was})});
+  $('log').appendChild(el); $('log').scrollTop=1e9;
+  if(ok) history.push({role:'assistant',content:'（リバーブからの回答。質問：'+(r.question||'')+'）\n'+body});
+  if(notify) rvInbox.push(say);
+};
+const chime=()=>new Promise(ok=>{try{unlockAudio();if(!actx||actx.state!=='running')return ok();const t=actx.currentTime+.02;
+  [[880,0],[1320,.17]].forEach(([f,d])=>{const o=actx.createOscillator(),g=actx.createGain();o.type='sine';o.frequency.value=f;
+    g.gain.setValueAtTime(0,t+d);g.gain.linearRampToValueAtTime(.16,t+d+.02);g.gain.exponentialRampToValueAtTime(.001,t+d+.35);
+    o.connect(g);g.connect(actx.destination);o.start(t+d);o.stop(t+d+.4)});setTimeout(ok,650)}catch(e){ok()}});
+const rvDrain=async()=>{
+  if(rvDraining||busy||rec||!rvInbox.length) return;
+  rvDraining=true; busy=true;
+  try{while(rvInbox.length){const it=rvInbox.shift();set('speak');await chime();
+      if(voiceOn) await Promise.race([new Promise(ok=>speak(it,ok)),new Promise(ok=>setTimeout(ok,120000))])}}
+  finally{set('idle');busy=false;rvDraining=false}
+};
+const rvPaint=()=>{
+  const el=$('rvb'), d=rvData;
+  if(!rvOk||!d){el.textContent='--';return}
+  const q=d.queued, u=d.unresolved||0, first=d.requests.filter(r=>r.state==='queued').sort((a,b)=>a.position-b.position)[0];
+  el.textContent=d.halted?'停止中':d.mode!=='on'?(q?'送信停止 '+q+'件':'送信停止'):
+    u?'回答待ち'+(q?' +'+q+'件':''):q?'送信 '+(first&&first.eta?minsTo(first.eta)+'分後':'待ち'):
+    d.next_send_at&&d.next_send_at>Date.now()/1000?'次の枠 '+minsTo(d.next_send_at)+'分後':'すぐ送信可';
+};
+const rvLoad=async()=>{
+  try{const r=await fetch(RV,{cache:'no-store'});if(!r.ok)throw new Error(r.status);rvData=await r.json();rvOk=true}catch(e){rvOk=false;rvData=null}
+  rvPaint(); if(!rvData) return;
+  const fresh=rvData.requests.filter(r=>r.source==='chat'&&RV_END.includes(r.state)&&!rvSeen.has(r.request_id)).reverse();
+  fresh.forEach(r=>{rvMark(r.request_id);rvShow(r,!rvFirst)});
+  if(rvFirst&&fresh.length) rvInbox.push('閉じている間に、リバーブから回答が '+fresh.length+' 件届いています。');
+  rvFirst=false; rvDrain();
+};
+rvLoad(); setInterval(()=>{if(!document.hidden)rvLoad()},15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)rvLoad()});
+setInterval(rvPaint,30000);
 
 const chips=['今日やることを整理して','覚えていることを教えて','明日の朝のおすすめは？'];
 $('chips').innerHTML=chips.map(c=>'<button type="button">'+esc(c)+'</button>').join('');

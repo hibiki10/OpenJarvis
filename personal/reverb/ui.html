@@ -15,6 +15,7 @@
 html,body{background:var(--bg);color:var(--txt);font:16px/1.6 var(--sans);min-height:100%}
 body{padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 20px);
   background:radial-gradient(ellipse at 50% -10%,#0b2636 0,transparent 60%),var(--bg)}
+body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area-inset-top);background:var(--bg);z-index:20;pointer-events:none}
 header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
 h1{font:600 20px/1 var(--mono);letter-spacing:.3em;color:var(--ice);text-shadow:0 0 12px #5fd4ff88}
 a.back{font:13px var(--mono);color:var(--ice);text-decoration:none;border:1px solid var(--dim);padding:6px 10px}
@@ -91,6 +92,8 @@ const ST={queued:['キュー待ち','wait'],sending:['送信中','wait'],uncerta
   ok:['回答あり','ok'],approval_required:['本人の承認が必要','warn'],rejected:['受け付けられませんでした','bad'],error:['リバーブ側のエラー','bad'],
   anomaly:['異常（回答が複数）','bad'],timeout:['タイムアウト','bad'],released:['手動で終了','warn']};
 const MODE={off:['送信停止中','warn'],accept:['受け入れ試験','warn'],on:['本番','']};
+const mins=t=>Math.max(0,Math.ceil((t-Date.now()/1000)/60));
+const SRC={chat:'会話から',accept:'試験'};
 const tm=t=>{if(!t)return'--';const d=new Date(t*1000);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 
 /* JARVIS の声（メイン画面の設定を共有）：AI 音声が使えればそれで、だめなら iPhone の声で読む */
@@ -140,12 +143,15 @@ const render=d=>{
     const s=ST[r.state]||[r.state,'wait'];const label=r.held&&r.state==='open'?'保留（回答待ち・自動再送なし）':s[0];
     const q=r.operation==='sum'?(r.values||[]).join(' + '):r.question;
     const a=r.answer!=null&&DONE.includes(r.state)?'<div class="a">'+esc(r.answer)+'</div>':'';
+    const eta=r.state==='queued'&&r.eta?'<div class="hint">'+(data.mode!=='on'?'送信停止中のため、今は送られません':
+      '送信見込み '+tm(r.eta)+'（あと約 '+mins(r.eta)+' 分）'+(r.after_answer?'・前の依頼の回答が届いてから送ります':'')+
+      '。GitHub の送信間隔（31 分に 1 件）のため待っています')+'</div>':'';
     const note=r.note?'<div class="hint">'+esc(r.note)+'</div>':'';
     const ign=r.ignored?'<div class="hint">仕様に合わないコメント '+r.ignored+' 件を無視しました</div>':'';
     const tools=DONE.includes(r.state)?'<div class="tools"><button type="button" data-say="'+esc(r.request_id)+'">▶ 読み上げ</button></div>':'';
     return '<div class="item '+(r.held?'warn':s[1])+'"><div class="meta"><span class="st">'+esc(label)+'</span><span>'+esc(OPN[r.operation]||r.operation)+'</span>'+
       '<span>受付 '+tm(r.created_at)+'</span>'+(r.sent_at?'<span>送信 '+tm(r.sent_at)+'</span>':'')+(r.pr_number?'<span>PR #'+r.pr_number+'</span>':'')+
-      (r.source!=='ui'?'<span>'+esc(r.source)+'</span>':'')+'</div><div class="q">'+esc(q)+'</div>'+a+note+ign+tools+'</div>'}).join('');
+      (r.source!=='ui'?'<span>'+esc(SRC[r.source]||r.source)+'</span>':'')+'</div><div class="q">'+esc(q)+'</div>'+eta+a+note+ign+tools+'</div>'}).join('');
   // 新しく届いた回答：最初の表示では読み上げず、既読扱いにする
   const fresh=d.requests.filter(r=>DONE.includes(r.state)&&!spoken.has(r.request_id));
   fresh.forEach(r=>markSpoken(r.request_id));
