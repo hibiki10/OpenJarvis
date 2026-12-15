@@ -1,0 +1,25 @@
+# 生活秘書機能の設定のひな形。~/.openjarvis/lifesec.toml にコピーして使う（リポジトリには置かない）。
+# カレンダー ID・スプレッドシート ID は個人情報なので、VM の中の設定ファイルにだけ書く。
+timezone = "Asia/Tokyo"
+
+[knowledge]
+dir = "~/ai-knowledge"          # 共通知識リポジトリの読み取り専用クローン
+branch = "main"                 # 承認済みとして扱うブランチ（作業ブランチは読まない）
+files = ["projects/EXAMPLE.md"] # 取り込むファイルの許可リスト
+sections = []                   # 見出しに含まれる語で絞る（空なら全体）
+max_chars = 2500
+
+[calendar]
+calendar_ids = []               # 例：["primary" ではなく、共有したカレンダーの ID]
+days = 7
+max_events = 20
+
+[budget]
+spreadsheet_id = ""
+[budget.ranges]                 # 表示名 = "シート名!セル"（inspect で構成を見てから決める）
+# "今月の予算" = "集計!B2"
+
+[send]                          # Gemini に送る項目。承認を得るまで false のまま
+knowledge = false
+calendar = false
+budget = false
