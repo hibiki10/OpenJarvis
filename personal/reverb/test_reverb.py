@@ -408,6 +408,35 @@ class TestHttpApi(Base):
         self.assertEqual(len(d["requests"]), 1)
         self.assertNotIn("nonce", d["requests"][0])
 
+    def test_chat_source_and_eta(self):
+        """メイン会話からの依頼（source=chat）と、キュー待ちの送信見込み時刻"""
+        s, j = self.post(
+            {
+                "operation": "research",
+                "question": "架空の調査A",
+                "source": "chat",
+                "client_key": "chat-0001",
+            }
+        )
+        self.assertEqual((s, j["source"]), (200, "chat"))
+        s, j = self.post(
+            {"operation": "consult", "question": "架空の相談B", "source": "evil"}
+        )
+        self.assertEqual(j["source"], "ui")  # 想定外の source は ui 扱い
+        rv.meta_set(self.c, "last_pr_at", str(rv.now()))  # 直前に送った扱い
+        with urllib.request.urlopen(self.base + "/api/requests") as r:
+            d = json.load(r)
+        q = sorted(
+            (r for r in d["requests"] if r["state"] == "queued"),
+            key=lambda r: r["position"],
+        )
+        self.assertEqual([r["position"] for r in q], [1, 2])
+        self.assertAlmostEqual(q[0]["eta"], d["next_send_at"], delta=1)
+        self.assertAlmostEqual(q[1]["eta"] - q[0]["eta"], d["min_interval"], delta=0.01)
+        self.assertFalse(q[0]["after_answer"])
+        self.assertTrue(q[1]["after_answer"])
+        self.assertEqual(d["unresolved"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

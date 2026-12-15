@@ -75,6 +75,7 @@ OPS_TEXT = (
     "modify",
 )
 OPS_UI = ("consult", "analyze", "research")  # 画面から選べるもの
+SOURCES_UI = ("ui", "chat")  # ui＝リバーブ画面、chat＝メイン会話から
 STATUSES = ("ok", "approval_required", "rejected", "error")
 UNRESOLVED = ("sending", "uncertain", "open")
 TERMINAL = STATUSES + ("released",)
@@ -800,11 +801,30 @@ def snapshot(c) -> dict:
     queued = c.execute("SELECT COUNT(*) FROM requests WHERE state='queued'").fetchone()[
         0
     ]
+    # キュー待ちの依頼ごとに「早くていつ送れるか」を見積もる（31 分間隔・未解決は 1 件まで）
+    nxt = (last + min_interval()) if last else None
+    unresolved = c.execute(
+        "SELECT COUNT(*) FROM requests WHERE state IN ('sending','uncertain','open')"
+    ).fetchone()[0]
+    base = max(now(), nxt or 0)
+    order = [
+        r[0]
+        for r in c.execute(
+            "SELECT request_id FROM requests WHERE state='queued' ORDER BY id"
+        ).fetchall()
+    ]
+    for d in rows:
+        if d["state"] == "queued" and d["request_id"] in order:
+            i = order.index(d["request_id"])
+            d["position"] = i + 1
+            d["eta"] = base + i * min_interval()
+            d["after_answer"] = bool(unresolved or i)
     return {
         "mode": send_mode(),
         "halted": meta_get(c, "halted"),
         "queued": queued,
-        "next_send_at": (last + min_interval()) if last else None,
+        "next_send_at": nxt,
+        "unresolved": unresolved,
         "now": now(),
         "min_interval": min_interval(),
         "requests": rows,
@@ -858,7 +878,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.db,
                     op,
                     question=d.get("question"),
-                    source="ui",
+                    source=d.get("source") if d.get("source") in SOURCES_UI else "ui",
                     client_key=d.get("client_key"),
                 )
             WAKE.set()
