@@ -49,16 +49,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# --- フォーク独自：「おはよう」を朝のブリーフィングに差し替える（personal/briefing）---
+# --- フォーク独自：発話を回答用の指示に差し替える（personal/hooks）---
+# 「おはよう」のブリーフィングや、予定・予算などの情報を付けた指示に差し替える。
+# 会話の履歴（session_store）には元の発話を保存する。
 def _morning_briefing_prompt(text: str) -> Optional[str]:
     try:
-        from personal.briefing.morning import build_prompt_if_greeting
+        from personal.hooks import rewrite_user_message
     except ImportError:
         return None
     try:
-        return build_prompt_if_greeting(text)
+        return rewrite_user_message(text)
     except Exception:
-        logger.exception("朝のブリーフィングの準備に失敗")
+        logger.exception("発話の差し替えに失敗")
         return None
 
 
@@ -248,7 +250,7 @@ class JarvisSystem:
                 prior_msgs.append(Message(role=role, content=sm.content))
 
             reply = ""
-            # フォーク独自：「おはよう」なら朝のブリーフィングの指示に差し替える
+            # フォーク独自：「おはよう」や予定・予算などの質問なら指示に差し替える
             query = _morning_briefing_prompt(cm.content) or cm.content
             try:
                 if _system.agent_name and _system.agent_name != "none":

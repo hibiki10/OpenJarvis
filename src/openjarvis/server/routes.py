@@ -7,6 +7,7 @@ import logging
 import threading
 import uuid
 import weakref
+from collections import OrderedDict
 from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
@@ -34,17 +35,30 @@ from openjarvis.server.models import (
 router = APIRouter()
 
 
-# --- フォーク独自：「おはよう」を朝のブリーフィングに差し替える（personal/briefing）---
+# --- フォーク独自：発話を回答用の指示に差し替える（personal/hooks）---
+# 「おはよう」のブリーフィングや、予定・予算などの情報を付けた指示に差し替える。
+# 記憶（事実の抽出・検索）には差し替える前の元の発話を使うため、対応を覚えておく。
+_REWRITTEN: "OrderedDict[str, str]" = OrderedDict()
+_REWRITTEN_LOCK = threading.Lock()
+_REWRITTEN_MAX = 64
+
+
 def _morning_briefing_prompt(text: str) -> str | None:
     try:
-        from personal.briefing.morning import build_prompt_if_greeting
+        from personal.hooks import rewrite_user_message
     except ImportError:
         return None
     try:
-        return build_prompt_if_greeting(text)
+        return rewrite_user_message(text)
     except Exception:
-        logging.getLogger(__name__).exception("朝のブリーフィングの準備に失敗")
+        logging.getLogger(__name__).exception("発話の差し替えに失敗")
         return None
+
+
+def _original_user_text(text: str) -> str:
+    """差し替えた指示なら元の発話を、そうでなければそのまま返す。"""
+    with _REWRITTEN_LOCK:
+        return _REWRITTEN.get(text, text)
 
 
 async def _apply_morning_briefing(request_body: ChatCompletionRequest) -> None:
@@ -56,6 +70,10 @@ async def _apply_morning_briefing(request_body: ChatCompletionRequest) -> None:
         return
     prompt = await asyncio.to_thread(_morning_briefing_prompt, last.content)
     if prompt is not None:
+        with _REWRITTEN_LOCK:
+            _REWRITTEN[prompt] = last.content
+            while len(_REWRITTEN) > _REWRITTEN_MAX:
+                _REWRITTEN.popitem(last=False)
         last.content = prompt
 
 
@@ -212,7 +230,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             query_text = ""
             for m in reversed(request_body.messages):
                 if m.role == "user" and m.content:
-                    query_text = m.content
+                    query_text = _original_user_text(m.content)  # フォーク独自
                     break
 
             if query_text:
@@ -418,6 +436,8 @@ def _record_completed_exchange(
     """Publish or submit a completed exchange without blocking a reply."""
     if not user_text:
         return
+    # フォーク独自：差し替え前の元の発話を記憶に使う
+    user_text = _original_user_text(user_text)
     try:
         if bus is not None:
             from openjarvis.memory import publish_completed_exchange

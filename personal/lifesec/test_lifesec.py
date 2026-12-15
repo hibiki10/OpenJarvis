@@ -371,3 +371,36 @@ def test_xlsx_bad_range():
     with pytest.raises(ValueError):
         xlsx.parse_range("B2")
     assert xlsx.parse_range("'a''b'!$B$2:A1") == ("a'b", (1, 1, 2, 2))
+
+
+def test_render_gives_each_file_a_share():
+    P = knowledge.Piece
+    big = "長い追記の本文。" * 200
+    pieces = [
+        P("AGENTS.md", "開発用共通指示", "- 経歴：組み込み C", "a1", "2026-12-15"),
+        P("AGENTS.md", "運用ルール", "- ルール", "a1", "2026-12-15"),
+        P("projects/J.md", "J", "- 構想", "b1", "2026-12-15"),
+        P("projects/J.md", "2026-12-13 追記：古い", "古い追記", "b1", "2026-12-15"),
+        P("projects/J.md", "2026-12-15 追記：新しい", big, "b1", "2026-12-15"),
+        P("projects/F.md", "F", "- 食の構想", "c1", "2026-12-10"),
+    ]
+    text = knowledge.render(pieces, 2500)
+    assert len(text) <= 2500
+    assert "経歴：組み込み C" in text and "食の構想" in text and "- 構想" in text
+    assert "2026-12-15 追記：新しい" in text  # 長い追記は切り詰めて入る
+    assert text.index("経歴") < text.index("運用ルール")  # 日付のない見出しは文書の順
+    assert text.index("新しい") < text.index("- 構想")  # 新しい追記が先
+
+
+def test_digest_file_heading_filter(tmp_path):
+    repo = tmp_path / "kn"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@example.com")
+    _git(repo, "config", "user.name", "t")
+    (repo / "A.md").write_text("# 概要\n- 経歴\n## ルール\n- 手順\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "c1")
+    cfg = C.KnowledgeConfig(dir=str(repo), files=["A.md#概要"])
+    text, pieces, _ = knowledge.build_digest(cfg)
+    assert "経歴" in text and "手順" not in text and len(pieces) == 1
