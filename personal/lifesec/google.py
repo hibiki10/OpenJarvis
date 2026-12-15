@@ -3,7 +3,7 @@
 
 認証は VM に付けたサービスアカウントのトークン（メタデータサーバー）を使う。
 - 鍵ファイルを置かない。トークンは約 1 時間で自動的に切れる。
-- VM のアクセススコープを calendar.readonly と spreadsheets.readonly に絞る。
+- VM のアクセススコープを calendar.readonly・spreadsheets.readonly・drive.readonly（Excel ファイル用）に絞る。
 - 書き込みのスコープが付いていたら、使わずに止める（最小権限の確認）。
 - 読む相手は、利用者が「閲覧のみ」で共有したカレンダーとシートだけ。
 このモジュールには書き込みの API 呼び出しはない（GET だけ）。
@@ -29,9 +29,14 @@ CALENDAR_API = os.environ.get(
     "JARVIS_GCAL_API", "https://www.googleapis.com/calendar/v3"
 )
 SHEETS_API = os.environ.get("JARVIS_GSHEETS_API", "https://sheets.googleapis.com/v4")
+DRIVE_API = os.environ.get("JARVIS_GDRIVE_API", "https://www.googleapis.com/drive/v3")
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+SHEET_MIME = "application/vnd.google-apps.spreadsheet"
 READONLY_SCOPES = {
     "https://www.googleapis.com/auth/calendar.readonly",
     "https://www.googleapis.com/auth/spreadsheets.readonly",
+    # Excel（.xlsx）のファイルを読むため。サービスアカウントが読めるのは共有されたファイルだけ
+    "https://www.googleapis.com/auth/drive.readonly",
 }
 # これらが付いていたら「最小権限ではない」として止める
 WRITE_SCOPES = {
@@ -63,6 +68,21 @@ def _get(url: str, headers: dict[str, str]) -> Any:
         return json.loads(body)
     except json.JSONDecodeError:
         return body
+
+
+def _get_bytes(url: str, headers: dict[str, str], limit: int) -> bytes:
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT * 3) as r:
+            data = r.read(limit + 1)
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:300]
+        raise GoogleError(f"HTTP {e.code}: {detail}") from None
+    except OSError as e:
+        raise GoogleError(f"接続できません: {e}") from None
+    if len(data) > limit:
+        raise GoogleError("ファイルが大きすぎます")
+    return data
 
 
 class TokenSource:
@@ -151,8 +171,36 @@ class GoogleReader:
         items.sort(key=lambda x: x["start"])
         return items[:max_events]
 
-    # --- スプレッドシート -------------------------------------------------
+    # --- スプレッドシート（Google スプレッドシート・Excel のどちらも） -------
+    def _kind(self, file_id: str) -> str:
+        """ファイルの種類を調べる。Drive の権限がなければ Google スプレッドシートとみなす。"""
+        fid = urllib.parse.quote(file_id, safe="")
+        try:
+            d = self._api(
+                f"{DRIVE_API}/files/{fid}?fields=mimeType&supportsAllDrives=true"
+            )
+        except GoogleError:
+            return SHEET_MIME
+        return (d or {}).get("mimeType", SHEET_MIME)
+
+    def _workbook(self, file_id: str):
+        from .xlsx import MAX_BYTES, Workbook
+
+        fid = urllib.parse.quote(file_id, safe="")
+        data = _get_bytes(
+            f"{DRIVE_API}/files/{fid}?alt=media&supportsAllDrives=true",
+            {"Authorization": f"Bearer {self.tokens.token()}"},
+            MAX_BYTES,
+        )
+        try:
+            return Workbook(data)
+        except Exception as e:  # noqa: BLE001
+            raise GoogleError(f"Excel ファイルを読めません: {e}") from None
+
     def values(self, spreadsheet_id: str, ranges: list[str]) -> list[list[list[str]]]:
+        if self._kind(spreadsheet_id) == XLSX_MIME:
+            wb = self._workbook(spreadsheet_id)
+            return [wb.values(r) for r in ranges]
         q = urllib.parse.urlencode(
             [("ranges", r) for r in ranges] + [("valueRenderOption", "FORMATTED_VALUE")]
         )
@@ -162,6 +210,11 @@ class GoogleReader:
 
     def inspect(self, spreadsheet_id: str, rows: int = 5) -> list[dict[str, Any]]:
         """シートの名前と先頭の数行を返す（構成を確かめて範囲を決めるため。VM の中だけで表示）。"""
+        if self._kind(spreadsheet_id) == XLSX_MIME:
+            wb = self._workbook(spreadsheet_id)
+            return [
+                {"title": t, "rows": wb.values(f"'{t}'!A1:H{rows}")} for t in wb.sheets
+            ]
         sid = urllib.parse.quote(spreadsheet_id, safe="")
         meta = self._api(
             f"{SHEETS_API}/spreadsheets/{sid}?fields=sheets.properties(title,gridProperties)"

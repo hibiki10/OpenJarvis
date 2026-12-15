@@ -18,7 +18,8 @@ from personal.lifesec import context, google, knowledge, registry
 
 SCOPES_RO = (
     "https://www.googleapis.com/auth/calendar.readonly "
-    "https://www.googleapis.com/auth/spreadsheets.readonly"
+    "https://www.googleapis.com/auth/spreadsheets.readonly "
+    "https://www.googleapis.com/auth/drive.readonly"
 )
 STATE = {"scopes": SCOPES_RO, "requests": []}
 
@@ -75,6 +76,12 @@ class Fake(BaseHTTPRequestHandler):
                     ]
                 }
             )
+        if p.startswith("/drive/files/"):
+            fid = p.split("/drive/files/")[1].split("?")[0]
+            if "alt=media" in p:
+                return self._send(make_xlsx(), "application/octet-stream")
+            mime = google.XLSX_MIME if fid.startswith("xlsx") else google.SHEET_MIME
+            return self._send({"mimeType": mime})
         if p.startswith("/sh/spreadsheets/"):
             return self._send({"sheets": [{"properties": {"title": "集計"}}]})
         self.send_response(404)
@@ -86,19 +93,47 @@ class Fake(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+def make_xlsx() -> bytes:
+    """テスト用の最小の Excel ファイル（共有文字列・数式の計算結果・インライン文字列を含む）。"""
+    import io
+    import zipfile
+
+    m = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    r = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    files = {
+        "xl/workbook.xml": f"<workbook {m} {r}><sheets>"
+        '<sheet name="集計" sheetId="1" r:id="rId1"/>'
+        '<sheet name="明細 12月" sheetId="2" r:id="rId2"/></sheets></workbook>',
+        "xl/_rels/workbook.xml.rels": '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="x" Target="worksheets/sheet1.xml"/>'
+        '<Relationship Id="rId2" Type="x" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
+        "xl/sharedStrings.xml": f"<sst {m}><si><t>予算</t></si><si><r><t>支</t></r><r><t>出</t></r></si></sst>",
+        "xl/worksheets/sheet1.xml": f"<worksheet {m}><sheetData>"
+        '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>50000</v></c></row>'
+        '<row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2"><f>SUM(C1:C9)</f><v>12300.5</v></c></row>'
+        '<row r="3"><c r="A3" t="inlineStr"><is><t>残額</t></is></c><c r="B3" t="str"><f>x</f><v>37,699円</v></c></row>'
+        "</sheetData></worksheet>",
+        "xl/worksheets/sheet2.xml": f'<worksheet {m}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>',
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for k, v in files.items():
+            z.writestr(k, v)
+    return buf.getvalue()
+
+
 @pytest.fixture(scope="module")
 def fake():
     srv = HTTPServer(("127.0.0.1", 0), Fake)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_port}"
-    old = (google.METADATA, google.CALENDAR_API, google.SHEETS_API)
-    google.METADATA, google.CALENDAR_API, google.SHEETS_API = (
-        f"{base}/md",
-        f"{base}/cal",
-        f"{base}/sh",
-    )
+    names = ("METADATA", "CALENDAR_API", "SHEETS_API", "DRIVE_API")
+    old = [getattr(google, n) for n in names]
+    for n, sub in zip(names, ("md", "cal", "sh", "drive")):
+        setattr(google, n, f"{base}/{sub}")
     yield base
-    google.METADATA, google.CALENDAR_API, google.SHEETS_API = old
+    for n, v in zip(names, old):
+        setattr(google, n, v)
     srv.shutdown()
 
 
@@ -301,3 +336,38 @@ def test_registry_dups_contradictions_and_append_only(home):
     assert "［非表示］" in rep and "［修正済み］" in rep and "矛盾の候補" in rep
     with pytest.raises(ValueError):
         registry.record_override(ramen.id, "delete")
+
+
+# --- Excel（.xlsx）のファイル ------------------------------------------------
+def test_xlsx_values_and_inspect(fake, home):
+    r = google.GoogleReader()
+    assert r.values("xlsx-1", ["集計!B1", "集計!B2", "'集計'!A3:B3", "集計!D9"]) == [
+        [["50000"]],
+        [["12300.5"]],
+        [["残額", "37,699円"]],
+        [],
+    ]
+    sheets = r.inspect("xlsx-1", rows=3)
+    assert [s["title"] for s in sheets] == ["集計", "明細 12月"]
+    assert sheets[0]["rows"][1] == ["支出", "12300.5"]
+    assert sheets[1]["rows"] == [["1"]]
+    assert all(m == "GET" for m, _, _ in STATE["requests"])
+    assert not any(
+        "/sh/" in p for _, p, _ in STATE["requests"]
+    )  # Sheets API は使わない
+
+
+def test_budget_context_from_xlsx(fake, home):
+    c = cfg_on(budget=True)
+    c.budget.spreadsheet_id = "xlsx-1"
+    c.budget.ranges = {"今月の予算": "集計!B1", "残額": "集計!B3"}
+    b = context.build("今月の予算は？", c)
+    assert "今月の予算：50000" in b.prompt and "残額：37,699円" in b.prompt
+
+
+def test_xlsx_bad_range():
+    from personal.lifesec import xlsx
+
+    with pytest.raises(ValueError):
+        xlsx.parse_range("B2")
+    assert xlsx.parse_range("'a''b'!$B$2:A1") == ("a'b", (1, 1, 2, 2))
