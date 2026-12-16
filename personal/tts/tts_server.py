@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501
 """Jarvis 画面用の小さな読み上げサーバー（Gemini の音声生成を使う）。
 
 POST /tts  {"text": "...", "voice": "Charon"}  ->  audio/wav
@@ -34,6 +35,53 @@ DEFAULT_VOICE = os.environ.get("JARVIS_TTS_VOICE", "Charon")
 # 付けたい場合は JARVIS_TTS_STYLE に短い英語で指定する（例: "Say in a calm, low tone"）。
 STYLE = os.environ.get("JARVIS_TTS_STYLE", "")
 VOICE_RE = re.compile(r"^[A-Za-z]{2,20}$")
+# 1 日の利用回数の記録（Gemini の 1 日の上限は太平洋時間の 0 時に戻る）。本文は記録しない
+USAGE_FILE = os.path.expanduser(
+    os.environ.get("JARVIS_TTS_USAGE", "~/.openjarvis/tts_usage.json")
+)
+_usage_lock = threading.Lock()
+
+
+def _pt_day() -> str:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    return datetime.now(ZoneInfo("America/Los_Angeles")).strftime("%Y-%m-%d")
+
+
+def usage() -> dict:
+    try:
+        with open(USAGE_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    day = _pt_day()
+    today = d.get(day, {"ok": 0, "limited": 0, "error": 0, "daily_limit_hit": False})
+    return {"day_pt": day, **today, "history": {k: d[k] for k in sorted(d)[-7:]}}
+
+
+def _count(kind: str, daily_limit: bool = False) -> None:
+    with _usage_lock:
+        try:
+            with open(USAGE_FILE, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        day = _pt_day()
+        t = d.setdefault(day, {"ok": 0, "limited": 0, "error": 0, "daily_limit_hit": False})
+        t[kind] = t.get(kind, 0) + 1
+        if daily_limit:
+            t["daily_limit_hit"] = True
+        d = {k: d[k] for k in sorted(d)[-30:]}
+        os.makedirs(os.path.dirname(USAGE_FILE), exist_ok=True)
+        tmp = USAGE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(tmp, USAGE_FILE)
+
+
+class DailyLimit(RuntimeError):
+    pass
 
 _model: str | None = os.environ.get("JARVIS_TTS_MODEL") or None
 _lock = threading.Lock()
@@ -90,6 +138,26 @@ def pick_model() -> str:
 
 
 def synthesize(text: str, voice: str) -> bytes:
+    """1 日の上限に達した日は Gemini を呼ばずにすぐ断る（画面は iPhone の声に切り替わる）。"""
+    if usage().get("daily_limit_hit"):
+        raise DailyLimit("AI 音声の今日の無料枠を使い切りました（太平洋時間の 0 時＝日本時間の 16〜17 時ごろに戻ります）")
+    try:
+        wav = _synthesize(text, voice)
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            body = e.read().decode("utf-8", "replace")
+            _count("limited", daily_limit="PerDay" in body)
+            raise RuntimeError(f"Gemini API 429: {body[:300]}") from None
+        _count("error")
+        raise
+    except Exception:
+        _count("error")
+        raise
+    _count("ok")
+    return wav
+
+
+def _synthesize(text: str, voice: str) -> bytes:
     model = pick_model()
     body = {
         "contents": [{"parts": [{"text": f"{STYLE}: {text}" if STYLE else text}]}],
@@ -136,6 +204,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
 
     def do_GET(self) -> None:  # noqa: N802
+        if self.path.rstrip("/") == "/tts/usage":
+            return self._json(200, usage())
         if self.path.rstrip("/") != "/tts/health":
             return self._json(404, {"error": "not found"})
         try:

@@ -92,8 +92,8 @@ def record_override(
     note: str = "",
     path: Optional[Path] = None,
 ) -> dict:
-    if action not in ("hide", "unhide", "correct"):
-        raise ValueError("action は hide / unhide / correct のどれか")
+    if action not in ("hide", "unhide", "correct", "uncorrect"):
+        raise ValueError("action は hide / unhide / correct / uncorrect のどれか")
     if action == "correct" and not text.strip():
         raise ValueError("修正後の文が空です")
     path = path or overrides_path()
@@ -110,25 +110,61 @@ def record_override(
     return rec
 
 
-def apply_overrides(entries: list[Entry], path: Optional[Path] = None) -> None:
+def override_state(path: Optional[Path] = None) -> dict[str, dict]:
+    """ID ごとの最新の状態（hidden・corrected）。記録を先頭から順に適用する。"""
     path = path or overrides_path()
+    state: dict[str, dict] = {}
     if not path.exists():
-        return
-    by_id = {e.id: e for e in entries}
+        return state
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
             o = json.loads(line)
         except json.JSONDecodeError:
             continue
-        e = by_id.get(o.get("id"))
-        if not e:
+        st = state.setdefault(o.get("id", ""), {"hidden": False, "corrected": ""})
+        if o.get("action") == "hide":
+            st["hidden"] = True
+        elif o.get("action") == "unhide":
+            st["hidden"] = False
+        elif o.get("action") == "correct":
+            st["corrected"] = o.get("text", "")
+        elif o.get("action") == "uncorrect":
+            st["corrected"] = ""
+    return state
+
+
+def apply_overrides(entries: list[Entry], path: Optional[Path] = None) -> None:
+    state = override_state(path)
+    for e in entries:
+        st = state.get(e.id)
+        if st:
+            e.hidden, e.corrected = st["hidden"], st["corrected"]
+
+
+def fact_id(text: str, source: str = "") -> str:
+    """memory_facts.jsonl の 1 件の ID（一覧の ID と同じ計算）。"""
+    return _id("fact", source or "会話から自動抽出", (text or "").strip())
+
+
+def filter_facts(facts: list, path: Optional[Path] = None) -> list:
+    """回答に使う記憶に、非表示・修正を反映する（元のファイルは変えない）。"""
+    state = override_state(path)
+    if not state:
+        return facts
+    from dataclasses import replace
+
+    out = []
+    for f in facts:
+        st = state.get(fact_id(getattr(f, "text", ""), getattr(f, "source", "")))
+        if not st:
+            out.append(f)
+        elif st["hidden"]:
             continue
-        if o["action"] == "hide":
-            e.hidden = True
-        elif o["action"] == "unhide":
-            e.hidden = False
-        elif o["action"] == "correct":
-            e.corrected = o.get("text", "")
+        elif st["corrected"]:
+            out.append(replace(f, text=st["corrected"]))
+        else:
+            out.append(f)
+    return out
 
 
 # --- 重複・矛盾の候補 ------------------------------------------------------

@@ -30,6 +30,14 @@ def col_index(letters: str) -> int:
     return n
 
 
+def _col_letters(n: int) -> str:
+    s = ""
+    while n:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
 def parse_range(a1: str) -> tuple[str, tuple[int, int, int, int]]:
     """「シート名!B2」「'シート名'!A1:H5」→（シート名,（行1, 列1, 行2, 列2））。"""
     if "!" not in a1:
@@ -46,6 +54,19 @@ def parse_range(a1: str) -> tuple[str, tuple[int, int, int, int]]:
     r1, c1 = int(m1.group(2)), col_index(m1.group(1))
     r2, c2 = int(m2.group(2)), col_index(m2.group(1))
     return sheet, (min(r1, r2), min(c1, c2), max(r1, r2), max(c1, c2))
+
+
+def serial_to_date(v: str):
+    """Excel の日付の通し番号（1900 年方式）を date に変える。数字でなければ None。"""
+    from datetime import date, timedelta
+
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= f < 2958466:
+        return None
+    return date(1899, 12, 30) + timedelta(days=int(f))
 
 
 def _num(v: str) -> str:
@@ -66,6 +87,7 @@ class Workbook:
         self.shared = self._shared_strings()
         self.sheets = self._sheet_paths()  # 名前 → パス（ブックの並び順）
         self._cache: dict[str, dict[tuple[int, int], str]] = {}
+        self._formulas: dict[str, dict[tuple[int, int], str]] = {}
 
     def _xml(self, path: str):
         return ET.fromstring(self.z.read(path))
@@ -103,10 +125,14 @@ class Workbook:
             raise ValueError(f"シートが見つかりません: {name}")
         root = self._xml(self.sheets[name])
         cells: dict[tuple[int, int], str] = {}
+        formulas: dict[tuple[int, int], str] = {}
         for c in root.iter(f"{{{NS['m']}}}c"):
             m = _CELL_RE.match(c.get("r", ""))
             if not m:
                 continue
+            fe = c.find("m:f", NS)
+            if fe is not None and fe.text:
+                formulas[(int(m.group(2)), col_index(m.group(1)))] = "=" + fe.text
             t = c.get("t", "n")
             v = c.find("m:v", NS)
             if t == "inlineStr":
@@ -124,7 +150,18 @@ class Workbook:
                 val = _num(v.text)
             cells[(int(m.group(2)), col_index(m.group(1)))] = val
         self._cache[name] = cells
+        self._formulas[name] = formulas
         return cells
+
+    def formulas(self, a1: str) -> list[tuple[str, str]]:
+        """範囲の中の数式を（セル, 数式）で返す（集計期間などの仕組みを調べるため。値は返さない）。"""
+        sheet, (r1, c1, r2, c2) = parse_range(a1)
+        self._cells(sheet)
+        out = []
+        for (r, c), f in sorted(self._formulas[sheet].items()):
+            if r1 <= r <= r2 and c1 <= c <= c2:
+                out.append((f"{_col_letters(c)}{r}", f))
+        return out
 
     def values(self, a1: str) -> list[list[str]]:
         """Google の values API と同じ形（行のリスト。末尾の空欄・空行は省く）。"""
