@@ -32,6 +32,8 @@ class KnowledgeConfig:
         default_factory=list
     )  # 見出しに含まれる語（空なら全体）
     max_chars: int = 2500
+    # owner/name（クローンがないときの取得元）
+    repo: str = ""
 
 
 @dataclass
@@ -46,6 +48,16 @@ class BudgetConfig:
     spreadsheet_id: str = ""
     # 表示名 → 範囲（例：{"予算" = "集計!B2"}）。シートの構成は inspect で確認して決める
     ranges: dict[str, str] = field(default_factory=dict)
+    # 集計対象月のセル（例："予算!B2"）。今月と違えば回答で注意する
+    month_cell: str = ""
+
+
+@dataclass
+class StatusConfig:
+    """学習回数・タスク件数など（家計ファイルの「ホーム」の集計値）。"""
+
+    spreadsheet_id: str = ""  # 空なら budget.spreadsheet_id と同じ
+    ranges: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -55,6 +67,7 @@ class SendConfig:
     knowledge: bool = False
     calendar: bool = False
     budget: bool = False
+    status: bool = False  # 学習回数・タスク件数（別途承認が必要）
 
 
 @dataclass
@@ -63,6 +76,7 @@ class LifesecConfig:
     knowledge: KnowledgeConfig = field(default_factory=KnowledgeConfig)
     calendar: CalendarConfig = field(default_factory=CalendarConfig)
     budget: BudgetConfig = field(default_factory=BudgetConfig)
+    status: StatusConfig = field(default_factory=StatusConfig)
     send: SendConfig = field(default_factory=SendConfig)
 
 
@@ -87,5 +101,6 @@ def load_config(path: Optional[Path] = None) -> LifesecConfig:
         knowledge=_pick(KnowledgeConfig, d.get("knowledge", {})),
         calendar=_pick(CalendarConfig, d.get("calendar", {})),
         budget=_pick(BudgetConfig, d.get("budget", {})),
+        status=_pick(StatusConfig, d.get("status", {})),
         send=_pick(SendConfig, d.get("send", {})),
     )

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#03080d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MEMORY">
+<title>JARVIS · MEMORY</title>
+<style>
+:root{--bg:#03080d;--ice:#5fd4ff;--dim:#2a6f8c;--txt:#cfefff;--warm:#ffb35c;--bad:#ff6b6b;--ok:#7dffb0;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;--sans:-apple-system,"Hiragino Sans",sans-serif}
+*{box-sizing:border-box;margin:0}
+html,body{background:var(--bg);color:var(--txt);font:16px/1.6 var(--sans);min-height:100%}
+body{padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 24px);
+  background:radial-gradient(ellipse at 50% -10%,#0b2636 0,transparent 60%),var(--bg)}
+body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area-inset-top);background:var(--bg);z-index:20;pointer-events:none}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+h1{font:600 20px/1 var(--mono);letter-spacing:.3em;color:var(--ice);text-shadow:0 0 12px #5fd4ff88}
+a.back{font:13px var(--mono);color:var(--ice);text-decoration:none;border:1px solid var(--dim);padding:6px 10px}
+h2{font:600 12px var(--mono);letter-spacing:.2em;color:var(--dim);margin:18px 0 8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cell{border:1px solid #1d4a5e;padding:8px 10px;background:#06131c;min-width:0}
+.k{font:11px var(--mono);letter-spacing:.12em;color:var(--dim)}
+.v{font:600 14px var(--sans);color:var(--ice);word-break:break-word}
+.v.warn{color:var(--warm)}.v.bad{color:var(--bad)}.v.ok{color:var(--ok)}
+.sub{font-size:12px;color:#7aa9bd;word-break:break-word}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}
+.tabs button{flex:0 0 auto}
+.tabs button.on{background:var(--ice);color:var(--bg)}
+button{font:600 13px var(--sans);border:1px solid var(--ice);background:transparent;color:var(--ice);padding:7px 11px}
+button.warn{border-color:var(--warm);color:var(--warm)}
+button:disabled{opacity:.4}
+.item{border:1px solid #1d4a5e;background:#06131c;padding:10px;margin-bottom:8px}
+.item.hidden{opacity:.5}
+.item .t{font-size:15px;word-break:break-word}
+.item .meta{font-size:12px;color:#7aa9bd;margin-top:4px}
+.badge{display:inline-block;font-size:11px;border:1px solid var(--warm);color:var(--warm);padding:0 6px;margin:4px 4px 0 0}
+.badge.blue{border-color:var(--dim);color:var(--ice)}
+.acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+textarea{width:100%;min-height:64px;background:#020a10;color:var(--txt);border:1px solid var(--dim);padding:8px;font:15px/1.5 var(--sans);margin-top:8px}
+.msg{font-size:13px;min-height:1em;margin:6px 0}
+.msg.err{color:var(--bad)}.msg.ok{color:var(--ok)}
+.note{font-size:12px;color:#7aa9bd;margin-top:6px}
+input[type=search]{width:100%;background:#020a10;color:var(--txt);border:1px solid var(--dim);padding:8px;font:15px var(--sans);margin-bottom:8px}
+</style>
+</head>
+<body>
+<header><h1>MEMORY</h1><a class="back" href="../">◁ JARVIS</a></header>
+
+<h2>STATUS</h2>
+<div class="grid" id="status"></div>
+<div class="msg" id="smsg"></div>
+<button id="syncBtn">共通知識を今すぐ取得</button>
+
+<h2>MEMORY</h2>
+<div class="tabs" id="tabs"></div>
+<input type="search" id="q" placeholder="絞り込み（文字を入力）">
+<div class="msg" id="msg"></div>
+<div id="list"></div>
+<p class="note">「非表示」は削除の代わりです。元のデータは消さずに記録だけ残し、JARVIS の回答には使わなくなります。「元に戻す」でいつでも戻せます。変更できるのは「覚えた事実」だけです（USER.md・MEMORY.md・共通知識は表示のみ）。</p>
+
+<script>
+const API='api/';
+const KINDS=[['fact','覚えた事実'],['user_md','USER.md'],['memory_md','MEMORY.md'],['knowledge','共通知識'],['flag','要確認']];
+let S=null, tab='fact', editing=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const t=iso=>{if(!iso)return '—';const d=new Date(iso);return isNaN(d)?iso:d.toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})};
+
+async function load(){
+  try{const r=await fetch(API+'state',{cache:'no-store'});S=await r.json();if(!r.ok)throw new Error(S.error||r.status)}
+  catch(e){$('msg').className='msg err';$('msg').textContent='読み込めませんでした：'+e.message;return}
+  paintStatus();paintTabs();paintList();
+}
+function cell(k,v,cls='',sub=''){return `<div class="cell"><div class="k">${esc(k)}</div><div class="v ${cls}">${esc(v)}</div>${sub?`<div class="sub">${esc(sub)}</div>`:''}</div>`}
+function paintStatus(){
+  const k=S.sync.knowledge, h=[];
+  h.push(cell('共通知識', k.error?'取得に失敗':(k.last_success?'正常':'未取得'), k.error?'bad':(k.note?'warn':'ok'),
+    k.error?`${k.error}（${k.failures} 回連続）`:`最終取得 ${t(k.last_success)}${k.commit?' · '+k.commit:''}`));
+  for(const x of S.sync.tokens||[]){
+    if(!x.configured){h.push(cell('トークン：'+x.label,'未設定','warn'));continue}
+    if(x.error){h.push(cell('トークン：'+x.label,'確認できません','bad',x.error));continue}
+    if(!x.expires){h.push(cell('トークン：'+x.label,'期限なし'));continue}
+    h.push(cell('トークン：'+x.label,`あと ${x.days_left} 日`,x.warn?(x.days_left<3?'bad':'warn'):'ok',`期限 ${new Date(x.expires).toLocaleDateString('ja-JP')}`+(x.warn?' · 作り直しが必要です':'')));
+  }
+  if(!(S.sync.tokens||[]).length)h.push(cell('トークンの期限','未確認','warn','「今すぐ取得」で確認します'));
+  const u=S.tts||{};
+  h.push(cell('AI 音声（今日）', u.day_pt?`${u.ok} 回`:'不明', u.daily_limit_hit?'bad':(u.limited?'warn':''),
+    u.day_pt?(u.daily_limit_hit?'今日の無料枠を使い切りました（日本時間の 16〜17 時ごろに戻ります）':`上限エラー ${u.limited} 回 · 太平洋時間 ${u.day_pt}`):''));
+  const on=Object.entries(S.send||{}).filter(([,v])=>v).map(([k])=>({knowledge:'共通知識',calendar:'予定',budget:'予算',status:'学習・タスク'}[k]||k));
+  h.push(cell('Gemini に送る情報', on.length?on.join('・'):'なし','', '関係する質問のときだけ'));
+  $('status').innerHTML=h.join('');
+}
+function counts(kind){return kind==='flag'?S.entries.filter(e=>e.flags.length).length:S.entries.filter(e=>e.kind===kind).length}
+function paintTabs(){
+  $('tabs').innerHTML=KINDS.map(([k,l])=>`<button data-k="${k}" class="${k===tab?'on':''}">${l} ${counts(k)}</button>`).join('');
+  $('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{tab=b.dataset.k;editing=null;paintTabs();paintList()});
+}
+function paintList(){
+  const q=$('q').value.trim();
+  let es=S.entries.filter(e=>tab==='flag'?e.flags.length:e.kind===tab);
+  if(q)es=es.filter(e=>(e.shown+e.text).includes(q));
+  if(tab==='fact')es=es.slice().reverse();
+  $('list').innerHTML=es.length?es.map(e=>`
+    <div class="item ${e.hidden?'hidden':''}" data-id="${e.id}">
+      <div class="t">${esc(e.shown)}</div>
+      ${e.corrected?`<div class="meta">修正前：${esc(e.text)}</div>`:''}
+      <div class="meta">${esc(e.source)} · ${esc(e.updated||'日時不明')}${e.trust?' · 信頼:'+esc(e.trust):''} · ID ${e.id}</div>
+      <div>${e.hidden?'<span class="badge">非表示</span>':''}${e.corrected?'<span class="badge blue">修正済み</span>':''}${e.flags.map(f=>`<span class="badge">${esc(f)}</span>`).join('')}</div>
+      ${e.editable?acts(e):''}
+    </div>`).join(''):'<p class="note">ありません。</p>';
+  $('list').querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>act(b.closest('.item').dataset.id,b.dataset.act));
+}
+function acts(e){
+  if(editing===e.id)return `<textarea id="ed">${esc(e.shown)}</textarea><div class="acts"><button data-act="save">保存</button><button data-act="cancel">やめる</button></div>`;
+  const b=[];
+  if(e.hidden)b.push('<button data-act="unhide">元に戻す</button>');
+  else{b.push('<button data-act="edit">修正</button>');b.push('<button class="warn" data-act="hide">非表示（削除）</button>')}
+  if(e.corrected)b.push('<button data-act="uncorrect">修正を取り消す</button>');
+  return `<div class="acts">${b.join('')}</div>`;
+}
+async function post(path,body){
+  const r=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json','X-Jarvis-Admin':'1'},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d;
+}
+async function act(id,a){
+  const m=$('msg');m.className='msg';
+  if(a==='edit'){editing=id;return paintList()}
+  if(a==='cancel'){editing=null;return paintList()}
+  if(a==='hide'&&!confirm('この記憶を非表示にしますか？（元のデータは残り、あとで戻せます）'))return;
+  try{
+    if(a==='save'){const text=$('ed').value.trim();if(!text)throw new Error('空にはできません。消す場合は「非表示」を使ってください');await post('override',{id,action:'correct',text})}
+    else await post('override',{id,action:a});
+    editing=null;m.className='msg ok';m.textContent={save:'修正しました',hide:'非表示にしました',unhide:'元に戻しました',uncorrect:'修正を取り消しました'}[a]||'記録しました';
+    await load();
+  }catch(e){m.className='msg err';m.textContent=e.message}
+}
+$('q').oninput=paintList;
+$('syncBtn').onclick=async()=>{
+  const b=$('syncBtn'),m=$('smsg');b.disabled=true;m.className='msg';m.textContent='取得中…';
+  try{const d=await post('sync',{});m.className='msg '+(d.ok?'ok':'err');m.textContent=d.ok?'取得しました':'失敗：'+d.error;await load()}
+  catch(e){m.className='msg err';m.textContent=e.message}finally{b.disabled=false}
+};
+load();
+</script>
+</body>
+</html>

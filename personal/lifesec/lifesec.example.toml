@@ -4,6 +4,7 @@ timezone = "Asia/Tokyo"
 
 [knowledge]
 dir = "~/ai-knowledge"          # 共通知識リポジトリの読み取り専用クローン
+repo = ""                       # クローンがないときの取得元（owner/name）
 branch = "main"                 # 承認済みとして扱うブランチ（作業ブランチは読まない）
 files = ["projects/EXAMPLE.md"] # 取り込むファイルの許可リスト（"ファイル#見出しの語" でそのファイルの見出しを絞れる）
 sections = []                   # 見出しに含まれる語で絞る（空なら全体）
@@ -16,10 +17,17 @@ max_events = 20
 
 [budget]
 spreadsheet_id = ""
+month_cell = ""                 # 集計対象月のセル（例："予算!B2"）。今月と違えば回答で知らせる
 [budget.ranges]                 # 表示名 = "シート名!セル"（inspect で構成を見てから決める）
 # "今月の予算" = "集計!B2"
+
+[status]                        # 学習回数・タスク件数など（家計と同じファイルの集計セル）
+spreadsheet_id = ""             # 空なら budget.spreadsheet_id を使う
+[status.ranges]
+# "未完了タスク" = "ホーム!B5"
 
 [send]                          # Gemini に送る項目。承認を得るまで false のまま
 knowledge = false
 calendar = false
 budget = false
+status = false

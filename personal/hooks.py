@@ -34,3 +34,17 @@ def rewrite_user_message(text: str) -> Optional[str]:
     except Exception:  # noqa: BLE001
         logger.exception("生活秘書の情報の準備に失敗")
         return None
+
+
+def filter_memory_facts(facts: list) -> list:
+    """回答に使う記憶（覚えた事実）に、管理画面での非表示・修正を反映する。
+
+    元の記憶ファイルは変えない。失敗したときは元のまま返す。
+    """
+    try:
+        from personal.lifesec.registry import filter_facts
+
+        return filter_facts(facts)
+    except Exception:  # noqa: BLE001
+        logger.exception("記憶の非表示・修正の反映に失敗")
+        return facts

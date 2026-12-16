@@ -208,6 +208,12 @@ class GoogleReader:
         d = self._api(f"{SHEETS_API}/spreadsheets/{sid}/values:batchGet?{q}")
         return [vr.get("values", []) for vr in (d or {}).get("valueRanges", [])]
 
+    def formulas(self, spreadsheet_id: str, a1: str) -> list[tuple[str, str]]:
+        """数式だけを返す（値は返さない）。集計期間などの仕組みを調べるため。Excel 形式のみ。"""
+        if self._kind(spreadsheet_id) != XLSX_MIME:
+            raise GoogleError("数式の表示は Excel 形式のファイルだけに対応しています")
+        return self._workbook(spreadsheet_id).formulas(a1)
+
     def inspect(self, spreadsheet_id: str, rows: int = 5) -> list[dict[str, Any]]:
         """シートの名前と先頭の数行を返す（構成を確かめて範囲を決めるため。VM の中だけで表示）。"""
         if self._kind(spreadsheet_id) == XLSX_MIME:

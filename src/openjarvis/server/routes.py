@@ -55,6 +55,15 @@ def _morning_briefing_prompt(text: str) -> str | None:
         return None
 
 
+def _filter_memory_facts(facts: list) -> list:
+    """管理画面（personal/lifesec）で非表示・修正した記憶を反映する。"""
+    try:
+        from personal.hooks import filter_memory_facts
+    except ImportError:
+        return facts
+    return filter_memory_facts(facts)
+
+
 def _original_user_text(text: str) -> str:
     """差し替えた指示なら元の発話を、そうでなければそのまま返す。"""
     with _REWRITTEN_LOCK:
@@ -225,6 +234,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
 
             memory_service = getattr(request.app.state, "memory_service", None)
             facts = memory_service.list_facts() if memory_service is not None else []
+            facts = _filter_memory_facts(facts)  # フォーク独自：非表示・修正を反映
 
             # Extract query from the last user message
             query_text = ""
